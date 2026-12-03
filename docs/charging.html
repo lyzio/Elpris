@@ -109,6 +109,22 @@ unticking the box turns the page off. Copying a charger never copies its link.</
 thresholds and refreshed every 5 minutes – for a phone home screen, a wall tablet or an <code>&lt;iframe&gt;</code>. Add <code>?theme=light</code>
 for a light background.</p>
 
+<h2>Push notifications on the public page</h2>
+<p>Anyone with a charger's public link can turn on notifications for their own phone or computer with <b>🔔 Notiser</b> on the public page
+(or the bell on the widget) – no Signal and no account needed. Two kinds:</p>
+<ul>
+  <li><b>Morgondagens pris</b> – when tomorrow's prices are out: day average, lowest and highest.</li>
+  <li><b>Billigt just nu</b> – when the price drops below the charger's green threshold (once each time it crosses).</li>
+</ul>
+<ul>
+  <li><b>Android, Windows, Mac</b> (Chrome, Edge, Firefox): works straight from the browser.</li>
+  <li><b>iPhone/iPad</b> (iOS 16.4 or later): only after <b>Dela → Lägg till på hemskärmen</b>; open Elpris from the new icon and turn notifications on there.
+    In an ordinary Safari tab the button explains this instead.</li>
+  <li>The site must be served over https. The notifier container sends them; keys are created automatically in <code>data/</code>.</li>
+  <li>Turning the public page off or making a new link stops them, since the link no longer works. Phones that uninstall or block notifications are removed
+    automatically.</li>
+</ul>
+
 <h2>The PIN</h2>
 <ul>
   <li>Set with <code>CHARGING_PIN</code> in <code>.env</code>. Changing it logs out every device.</li>

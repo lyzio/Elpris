@@ -5,3 +5,4 @@ tzdata
 apprise>=1.9
 numpy>=2.0
 scikit-learn>=1.5
+pywebpush>=2.0

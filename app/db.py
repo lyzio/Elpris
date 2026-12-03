@@ -140,6 +140,24 @@ CREATE TABLE IF NOT EXISTS charge_settings (    -- settings for "All chargers" (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL                      -- JSON
 );
+-- Web push for public charger pages
+CREATE TABLE IF NOT EXISTS push_subs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    charger_id INTEGER NOT NULL,
+    endpoint   TEXT    NOT NULL UNIQUE,
+    p256dh     TEXT    NOT NULL,
+    auth       TEXT    NOT NULL,
+    topics     TEXT    NOT NULL,             -- JSON list: tomorrow, cheap
+    created_at INTEGER NOT NULL,
+    last_ok    INTEGER,
+    fails      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS push_state (
+    charger_id INTEGER NOT NULL,
+    key        TEXT    NOT NULL,
+    value      TEXT,
+    PRIMARY KEY (charger_id, key)
+);
 CREATE TABLE IF NOT EXISTS charge_sessions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     charger_id INTEGER NOT NULL,

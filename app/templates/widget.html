@@ -7,6 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>{{ name }}</title>
+<link rel="manifest" href="{{ url_for('public.public_manifest', token=token) }}{{ manifest_q }}">
+<meta name="theme-color" content="#1E272E">
+<link rel="icon" href="{{ url_for('static', filename='icons/favicon-32.png') }}" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+<meta name="apple-mobile-web-app-title" content="{{ name }}">
+<script src="{{ url_for('static', filename='push-client.js') }}" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -24,13 +30,27 @@
   .v { font: 500 clamp(24px, 9vw, 36px) "IBM Plex Mono", monospace; color: var(--c, var(--text)); line-height: 1.15; margin-top: 2px; }
   .u { color: var(--muted); font-size: 12px; }
   .n { grid-column: 1 / -1; color: var(--muted); font-size: 11px; text-align: right; }
+  .ep { margin-top: 14px; background: var(--panel, var(--card)); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 14px; }
+  .ep .ep-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .ep .ep-status { color: var(--muted); }
+  .ep .ep-topics { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+  .ep .ep-topics input { accent-color: #F53B57; }
+  .ep button { background: #F53B57; color: #fff; border: 0; border-radius: 7px; padding: 7px 13px; font: inherit; font-weight: 500; cursor: pointer; }
+  .ep button.ep-off { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .ep button:disabled { opacity: .45; cursor: default; }
+  .ep .ep-hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .n { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+  .bell { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0; }
+  .ep { grid-column: 1 / -1; }
+  :root { --panel: var(--card); }
 </style>
 </head>
 <body>
   <div class="w">
     <div class="d" id="today"><div class="k">Idag</div><div class="v">–</div><div class="u">kr/kWh snitt</div></div>
     <div class="d" id="tomorrow"><div class="k">Imorgon</div><div class="v">–</div><div class="u">kr/kWh snitt</div></div>
-    <div class="n" id="n">{{ name }}</div>
+    <div class="n"><span id="n">{{ name }}</span><button class="bell" id="bell" title="Notiser">🔔</button></div>
+    <div class="ep" id="ep" hidden></div>
   </div>
 <script>
 const params = new URLSearchParams(location.search);
@@ -57,6 +77,12 @@ async function load() {
 }
 load();
 setInterval(load, 5 * 60 * 1000);
+let mounted = false;
+document.getElementById("bell").onclick = () => {
+  const ep = document.getElementById("ep");
+  ep.hidden = !ep.hidden;
+  if (!mounted && window.ElprisPush) { ElprisPush.mount(ep); mounted = true; }
+};
 </script>
 </body>
 </html>

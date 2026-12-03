@@ -159,3 +159,24 @@ def test_public_widget(client):
     assert r.status_code == 200 and b"Imorgon" in r.data and b"/charging" not in r.data
     client.post(f"/charging/api/c/{cid}/public", json={"enabled": False}, headers=H)
     assert anon.get(f"/p/{token}/widget").status_code == 404
+
+
+def test_public_push_endpoints(client, monkeypatch):
+    import pywebpush
+    monkeypatch.setattr(pywebpush, "webpush", lambda *a, **k: None)
+    login(client)
+    cid = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
+    token = client.post(f"/charging/api/c/{cid}/public", json={"enabled": True}, headers=H).get_json()["public_token"]
+    anon = client.application.test_client()
+    sw = anon.get("/p/sw.js")
+    assert sw.status_code == 200 and sw.headers["Service-Worker-Allowed"] == "/p/" and b"showNotification" in sw.data
+    m = anon.get(f"/p/{token}/manifest.webmanifest?start=widget").get_json()
+    assert m["start_url"] == f"/p/{token}/widget" and m["display"] == "standalone" and len(m["icons"]) == 3
+    assert len(anon.get(f"/p/{token}/push").get_json()["publicKey"]) > 80
+    sub = {"endpoint": "https://push.example/1", "keys": {"p256dh": "a", "auth": "b"}}
+    assert anon.post(f"/p/{token}/push", json={"subscription": sub, "topics": ["cheap"]}).status_code == 403   # needs header
+    assert anon.post(f"/p/{token}/push", json={"subscription": sub, "topics": ["cheap"], "test": True}, headers=H).get_json()["topics"] == ["cheap"]
+    assert anon.get(f"/p/{token}/push?endpoint=https://push.example/1").get_json()["topics"] == ["cheap"]
+    assert anon.delete(f"/p/{token}/push", json={"endpoint": "https://push.example/1"}, headers=H).get_json()["topics"] == []
+    assert anon.get("/p/nonexistent-token-x/push").status_code == 404
+    assert b"manifest.webmanifest" in anon.get(f"/p/{token}").data and b"ElprisPush" in anon.get(f"/p/{token}/widget").data

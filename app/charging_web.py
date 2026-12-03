@@ -439,12 +439,65 @@ def charger_public(cid):
 pub = Blueprint("public", __name__, url_prefix="/p")
 
 
+@pub.route("/sw.js")
+def service_worker():
+    """Served from /p/ so it can control every public charger page (scope /p/)."""
+    with open(os.path.join(current_app.static_folder, "sw.js")) as f:
+        resp = make_response(f.read())
+    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Service-Worker-Allowed"] = "/p/"
+    return resp
+
+
+@pub.route("/<token>/manifest.webmanifest")
+def public_manifest(token):
+    s = ch.charger_by_token(bp.db(), token)
+    if not s:
+        abort(404)
+    start = f"/p/{token}/widget" if request.args.get("start") == "widget" else f"/p/{token}"
+    icon = lambda f, size, purpose="any": {"src": f"/static/icons/{f}", "sizes": size, "type": "image/png", "purpose": purpose}
+    resp = jsonify(name=f"Elpris – {s['name']}", short_name=s["name"][:12], start_url=start, scope=f"/p/{token}",
+                   id=start, display="standalone", background_color="#1E272E", theme_color="#1E272E", lang="sv",
+                   icons=[icon("icon-192.png", "192x192"), icon("icon-512.png", "512x512"),
+                          icon("icon-maskable-512.png", "512x512", "maskable")])
+    resp.headers["Content-Type"] = "application/manifest+json"
+    return resp
+
+
+@pub.route("/<token>/push", methods=["GET", "POST", "DELETE"])
+def public_push(token):
+    """GET: VAPID key (+ topics for ?endpoint=). POST {subscription, topics}: subscribe. DELETE {endpoint}: stop."""
+    import push
+    conn = bp.db()
+    s = ch.charger_by_token(conn, token)
+    if not s:
+        abort(404)
+    if request.method == "GET":
+        ep = request.args.get("endpoint", "")
+        return jsonify(publicKey=push.keys()[1], topics=push.topics_for(conn, s["id"], ep) if ep else [])
+    if request.headers.get("X-Elpris") != "1":
+        abort(403)
+    b = request.get_json(force=True)
+    try:
+        if request.method == "DELETE":
+            push.unsubscribe(conn, str(b.get("endpoint", "")))
+            return jsonify(topics=[])
+        topics = push.subscribe(conn, s["id"], b.get("subscription") or {}, b.get("topics") or [])
+        if topics and b.get("test"):
+            push.send(conn, s["id"], "test", s["name"], "🔔 Notiser är på för " + s["name"], f"/p/{token}",
+                      test_endpoint=b["subscription"]["endpoint"])
+        return jsonify(topics=topics)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+
 @pub.route("/<token>")
 def public_page(token):
     s = ch.charger_by_token(bp.db(), token)
     if not s:
         abort(404)
-    resp = make_response(render_template("public.html", name=s["name"], area=s["area"]))
+    resp = make_response(render_template("public.html", name=s["name"], area=s["area"], token=token, manifest_q=""))
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Robots-Tag"] = "noindex"
     return resp
@@ -455,7 +508,7 @@ def public_widget(token):
     s = ch.charger_by_token(bp.db(), token)
     if not s:
         abort(404)
-    resp = make_response(render_template("widget.html", name=s["name"]))
+    resp = make_response(render_template("widget.html", name=s["name"], token=token, manifest_q="?start=widget"))
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Robots-Tag"] = "noindex"
     return resp

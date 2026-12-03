@@ -9,6 +9,7 @@ import signal
 import threading
 
 import charging
+import push
 from db import connect
 
 CHECK_SECONDS = int(os.environ.get("CHECK_SECONDS", "20"))
@@ -27,6 +28,8 @@ def main():
         try:
             for rid, ok, text in charging.tick(conn):
                 log.info("rule %s %s: %s", rid, "sent" if ok else "FAILED", text)
+            for cid, topic, n in push.tick(conn):
+                log.info("push %s to charger %s: %d device(s)", topic, cid, n)
         except Exception:
             log.exception("check failed")
         stop.wait(CHECK_SECONDS)
