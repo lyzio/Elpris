@@ -391,11 +391,11 @@ def sessions_csv(cid):
     rows, _m = ch.sessions(conn, cid)
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";")
-    w.writerow(["start", "end", "kwh", "cost_kr", "kr_per_kwh", "day_avg_kr_per_kwh", "saving_kr", "co2_kg", "note"])
+    w.writerow(["start", "end", "kwh", "cost_kr", "kr_per_kwh", "compared_with", "compared_kr_per_kwh", "saving_kr", "co2_kg", "note"])
     for r in rows:
         w.writerow([datetime.fromtimestamp(r["start"], ch.TZ).strftime("%Y-%m-%d %H:%M"),
                     datetime.fromtimestamp(r["end"], ch.TZ).strftime("%Y-%m-%d %H:%M"),
-                    r["kwh"], r["cost"], r["avg"], r["day_avg"], r["saving"], r["co2_kg"], r["note"]])
+                    r["kwh"], r["cost"], r["avg"], r["compare"], r["compare_avg"], r["saving"], r["co2_kg"], r["note"]])
     resp = make_response(buf.getvalue())
     resp.headers["Content-Type"] = "text/csv; charset=utf-8"
     resp.headers["Content-Disposition"] = f'attachment; filename="elpris-charger-{cid}.csv"'

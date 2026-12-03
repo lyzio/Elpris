@@ -186,7 +186,8 @@
         <button class="btn primary" id="lAdd">Add</button>
       </div>
       <div class="hint">If "To" is earlier than "From", the session ended the next day. The kWh are spread evenly over the time and priced
-        with each quarter's total price using this charger's current fees. "Saved" compares with paying that day's average price.</div>
+        under this charger's price model and current fees. "Saved" compares with the same session under another model:
+        per-quarter spot vs the day's average, daily average vs per-quarter spot, fixed vs the day's average spot.</div>
       <div class="months" id="months"></div>
       <div style="overflow-x:auto"><table class="sessions" id="sessions"><tbody></tbody></table></div>
       <div class="row" style="margin:10px 0 0"><a class="btn small" id="csv" href="#">Download CSV</a></div>
@@ -499,16 +500,20 @@ async function loadSessions() {
   if (!$("lDate").value) $("lDate").value = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date());
   $("csv").href = "{{ url_for('charging.page') }}" + C("/sessions.csv");
   const d = await api(C("/sessions?days=0"));
+  const cmp = { spot: "daily", daily: "spot", fixed: "daily" }[settings.pricing || "spot"];
+  const cmpHead = cmp === "spot" ? "15-min spot" : "Day avg";
+  const cmpLabel = cmp === "spot" ? "vs 15-min spot" : "vs day average";
+  const savedWord = v => v >= 0 ? "saved" : "paid extra";
   $("months").innerHTML = d.months.slice(0, 12).map(m => `<div class="month">
       <div class="m">${m.month} · ${m.sessions} session${m.sessions === 1 ? "" : "s"} · ${fmt(m.kwh, 1)} kWh</div>
       <div class="c">${kr(m.cost)}</div>
-      <div class="s">${m.avg != null ? fmt(m.avg) + " kr/kWh" : ""}${m.saving ? ` · saved <b>${kr(m.saving)}</b>` : ""}${m.co2_kg ? ` · ${fmt(m.co2_kg, 1)} kg CO₂` : ""}</div>
+      <div class="s">${m.avg != null ? fmt(m.avg) + " kr/kWh" : ""}${m.saving ? ` · ${savedWord(m.saving)} <b style="color:${m.saving >= 0 ? "var(--t-green)" : "var(--t-red)"}">${kr(Math.abs(m.saving))}</b> ${cmpLabel}` : ""}${m.co2_kg ? ` · ${fmt(m.co2_kg, 1)} kg CO₂` : ""}</div>
     </div>`).join("");
   $("sessions").querySelector("tbody").innerHTML = !d.sessions.length ? `<tr><td class="muted">No sessions logged yet.</td></tr>` :
-    `<tr><th>Date</th><th>Time</th><th class="num">kWh</th><th class="num">Cost</th><th class="num">kr/kWh</th><th class="num">Day avg</th><th class="num">Saved</th><th class="num">CO₂</th><th>Note</th><th></th></tr>` +
+    `<tr><th>Date</th><th>Time</th><th class="num">kWh</th><th class="num">Cost</th><th class="num">kr/kWh</th><th class="num" title="Price per kWh for the same session under the other model">${cmpHead}</th><th class="num">Saved</th><th class="num">CO₂</th><th>Note</th><th></th></tr>` +
     d.sessions.map(x => `<tr><td>${x.date}</td><td>${x.from}–${x.to}</td><td class="num">${fmt(x.kwh, 1)}</td>
       <td class="num">${x.cost == null ? `<span title="Prices missing for part of the session">–</span>` : kr(x.cost)}</td>
-      <td class="num">${x.avg == null ? "–" : fmt(x.avg)}</td><td class="num">${x.day_avg == null ? "–" : fmt(x.day_avg)}</td>
+      <td class="num">${x.avg == null ? "–" : fmt(x.avg)}</td><td class="num">${x.compare_avg == null ? "–" : fmt(x.compare_avg)}</td>
       <td class="num" style="color:${(x.saving || 0) >= 0 ? "var(--t-green)" : "var(--t-red)"}">${x.saving == null ? "–" : kr(x.saving)}</td>
       <td class="num">${x.co2_kg == null ? "–" : fmt(x.co2_kg, 1) + " kg"}</td><td>${esc(x.note)}</td>
       <td><button class="btn small danger" data-del="${x.id}" title="Delete">✕</button></td></tr>`).join("");

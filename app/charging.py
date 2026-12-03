@@ -687,30 +687,51 @@ def add_session(conn, cid: int, start: datetime, end: datetime, kwh, note=""):
     return cur.lastrowid
 
 
-def session_cost(conn, s, start_ts, end_ts, kwh, intensities=None):
-    """Spread kWh evenly over the session and price each part with that slot's total price.
+COMPARE_WITH = {"spot": "daily", "daily": "spot", "fixed": "daily"}   # what "Saved" is measured against
 
-    Returns dict(cost, avg, day_avg, day_cost, saving, coverage, co2_kg).
-    Uses the charger's current fees and VAT.
+
+def _r2(v):
+    return None if v is None else round(v, 2) + 0.0                  # + 0.0 turns -0.0 into 0.0
+
+
+def session_cost(conn, s, start_ts, end_ts, kwh, intensities=None):
+    """Spread kWh evenly over the session and price each part under the charger's price model.
+
+    "Saved" compares with the same session under another model, same fees and VAT:
+      spot (per quarter) -> the day's average spot price
+      daily average      -> per-quarter spot prices
+      fixed              -> the day's average spot price
+    Returns dict(cost, avg, compare, compare_cost, compare_avg, saving, coverage, co2_kg). Uses current fees.
     """
     dur = end_ts - start_ts
-    sl = slots(conn, s, datetime.fromtimestamp(start_ts - 3600, TZ), datetime.fromtimestamp(end_ts, TZ))
-    cost = covered = 0.0
-    for st, en, _spot, kr in sl:
+    spot_s = {**s, "pricing": "spot"}
+    sl = slots(conn, spot_s, datetime.fromtimestamp(start_ts - 3600, TZ), datetime.fromtimestamp(end_ts, TZ))
+    days = day_spot_averages(conn, s["area"], datetime.fromtimestamp(start_ts, TZ).date(), datetime.fromtimestamp(end_ts, TZ).date())
+
+    def energy(model, st, spot):
+        if model == "fixed":
+            return s.get("fixed_ore", 0.0)
+        if model == "daily":
+            return days.get(datetime.fromtimestamp(st, TZ).date(), spot)
+        return spot
+
+    model = s.get("pricing", "spot")
+    other = COMPARE_WITH[model]
+    cost = alt = covered = 0.0
+    for st, en, spot, _kr in sl:
         ov = min(en, end_ts) - max(st, start_ts)
         if ov > 0:
-            cost += kwh * ov / dur * kr
+            share = kwh * ov / dur
+            cost += share * total_ore(energy(model, st, spot), s) / 100
+            alt += share * total_ore(energy(other, st, spot), s) / 100
             covered += ov
     coverage = covered / dur if dur else 0
-    d = datetime.fromtimestamp(start_ts, TZ).date()
-    day_avg = avg(day_slots(conn, s, d))
-    out = {"coverage": round(coverage, 3), "cost": None, "avg": None, "day_avg": None if day_avg is None else round(day_avg, 3),
-           "day_cost": None, "saving": None, "co2_kg": None}
+    out = {"coverage": round(coverage, 3), "cost": None, "avg": None, "compare": other, "compare_cost": None,
+           "compare_avg": None, "saving": None, "co2_kg": None}
     if coverage >= 0.95:
-        cost = cost / coverage                              # tiny gaps: scale up instead of under-counting
-        out.update(cost=round(cost, 2), avg=round(cost / kwh, 3))
-        if day_avg is not None:
-            out.update(day_cost=round(day_avg * kwh, 2), saving=round(day_avg * kwh - cost, 2))
+        cost, alt = cost / coverage, alt / coverage            # tiny gaps: scale up instead of under-counting
+        out.update(cost=_r2(cost), avg=round(cost / kwh, 3), compare_cost=_r2(alt), compare_avg=round(alt / kwh, 3),
+                   saving=_r2(alt - cost))
     if intensities:
         g = n = 0.0
         h = start_ts - start_ts % 3600

@@ -113,7 +113,7 @@ def test_session_cost_and_saving(conn):
     ch.add_session(conn, s["id"], start, start + timedelta(hours=4), 10, "night")
     (x,), (m,) = ch.sessions(conn, s["id"])
     assert x["cost"] == 1.0 and x["avg"] == 0.1
-    assert x["day_avg"] == 0.775 and x["saving"] == 6.75
+    assert x["compare"] == "daily" and x["compare_avg"] == 0.775 and x["saving"] == 6.75
     assert m["month"] == "2026-11" and m["kwh"] == 10 and m["saving"] == 6.75
 
 
@@ -201,10 +201,12 @@ def test_price_models(conn):
     assert at(fixed, 1)[3] == (80 * 1.25 + 40) / 100
     # a 2-hour night session: spot pays 0,10, daily pays the day average 0,20, fixed pays 1,40
     start = datetime.combine(d, dtime(1), tzinfo=TZ)
-    for s, kr in ((spot, 0.1), (daily, 0.2), (fixed, 1.4)):
+    # compared with: spot -> day average, daily -> 15-min spot, fixed -> day average spot (same fees and VAT)
+    for s, kr, cmp, cmp_kr in ((spot, 0.1, "daily", 0.2), (daily, 0.2, "spot", 0.1), (fixed, 1.4, "daily", (20 * 1.25 + 40) / 100)):
         ch.add_session(conn, s["id"], start, start + timedelta(hours=2), 10)
         (x,), _ = ch.sessions(conn, s["id"])
-        assert x["avg"] == kr
+        assert x["avg"] == kr and x["compare"] == cmp and x["compare_avg"] == round(cmp_kr, 3)
+        assert x["saving"] == round((cmp_kr - kr) * 10, 2)
     try:
         ch.update_charger(conn, spot["id"], {"pricing": "monthly"}, None)
     except ValueError:
