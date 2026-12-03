@@ -6,6 +6,7 @@ Total price for a slot (öre/kWh):
     (spot + fees subject to VAT) * (1 + VAT) + fees added after VAT
 """
 import json
+from collections import defaultdict
 import logging
 import os
 import time
@@ -29,7 +30,7 @@ DEFAULT_CHARGER = {
 SETTING_KEYS = tuple(DEFAULT_CHARGER)
 
 TRIGGERS = ("time", "published", "price")
-METRICS = ("avg", "min", "max", "current", "window", "co2")
+METRICS = ("avg", "min", "max", "current", "window", "co2", "forecast")
 CONDITIONS = ("always", "below", "above")
 
 DEFAULT_TEMPLATES = {
@@ -39,6 +40,7 @@ DEFAULT_TEMPLATES = {
     "current": "{emoji} {charger} just nu: {kr} kr/kWh ({time})",
     "window": "🔌 {charger}: billigaste {hours} h {day} {start}–{end}, snitt {kr} kr/kWh",
     "co2": "🌱 {charger}: {g} g CO₂/kWh ({time})",
+    "forecast": "📅 {charger} – laddpris kommande dagar\n{lines}",
 }
 
 PRESETS = [
@@ -48,7 +50,9 @@ PRESETS = [
     {"name": "Billigt just nu", "trigger": "price", "metric": "current", "condition": "below", "value": 1.5},
     {"name": "Billigaste laddning i natt", "trigger": "time", "time": "20:00", "weekdays": [0, 1, 2, 3, 4, 5, 6],
      "day": "today", "metric": "window", "hours": 4, "until": "07:00", "condition": "always"},
+    {"name": "Veckoprognos", "trigger": "time", "time": "18:00", "weekdays": [6], "metric": "forecast", "condition": "always"},
 ]
+WEEKDAYS_SV = ["mån", "tis", "ons", "tor", "fre", "lör", "sön"]
 
 
 # ---------------- chargers ----------------
@@ -284,18 +288,21 @@ def describe(r: dict) -> str:
         when = "When CO₂ right now" if r["metric"] == "co2" else "When the current price"
     hours = f"{r.get('hours', 0):g}"
     what = {"avg": "day average", "min": "lowest price", "max": "highest price", "current": "price right now",
-            "window": f"cheapest {hours} h before {r.get('until')}", "co2": "CO₂ right now"}[r["metric"]]
+            "window": f"cheapest {hours} h before {r.get('until')}", "co2": "CO₂ right now",
+            "forecast": "price for the coming days (forecast)"}[r["metric"]]
     unit = "g" if r["metric"] == "co2" else "kr"
     val = (lambda v: f"{v:g}") if r["metric"] == "co2" else fmt
     if r["trigger"] == "price":
         side = "drops below" if r["condition"] == "below" else "rises above" if r["condition"] == "above" else "changes"
         lim = f" {val(r['value'])} {unit}" if r["condition"] != "always" else ""
         return f"{when} {side}{lim}"
-    if r["metric"] in ("current", "co2") or (r["metric"] == "window" and r["day"] == "today"):
+    if r["metric"] in ("current", "co2", "forecast") or (r["metric"] == "window" and r["day"] == "today"):
         day = ""
     else:
         day = " tomorrow" if r["day"] == "tomorrow" else " today"
     cond = "" if r["condition"] == "always" else f", only if {'below' if r['condition'] == 'below' else 'above'} {val(r['value'])} {unit}"
+    if r["metric"] == "forecast" and cond:
+        cond = cond.replace("only if", "only if the cheapest day is")
     return f"{when}: {what}{day}{cond}"
 
 
@@ -312,7 +319,21 @@ def evaluate(conn, s, r: dict, now: datetime | None = None):
     vars_ = {"area": s["area"], "charger": s["name"], "date": d.isoformat(), "day": day_word,
              "hours": "", "start": "", "end": "", "time": ""}
 
-    if r["metric"] == "co2":
+    if r["metric"] == "forecast":
+        days = coming_days(conn, s, today)
+        if not days:
+            return {"available": False, "text": "Ingen prognos ännu."}
+        cheapest = min(days, key=lambda x: x[1])
+        lines = []
+        for d_, kr, real in days:
+            mark = "  ← billigast" if d_ == cheapest[0] else ""
+            lines.append(f"{emoji(kr, s)} {WEEKDAYS_SV[d_.weekday()]} {d_.day}/{d_.month} {'' if real else '≈'}{fmt(kr)} kr{mark}")
+        if any(not real for _d, _k, real in days):
+            lines.append("≈ = prognos")
+        value = cheapest[1]
+        vars_.update(lines="\n".join(lines), cheapest_day=f"{WEEKDAYS_SV[cheapest[0].weekday()]} {cheapest[0].day}/{cheapest[0].month}",
+                     day="", date=days[0][0].isoformat())
+    elif r["metric"] == "co2":
         import mix
         latest = mix.latest_consumption(conn, s["area"], int(now.timestamp()))
         if not latest:
@@ -356,6 +377,8 @@ def evaluate(conn, s, r: dict, now: datetime | None = None):
 
     met = (r["condition"] == "always" or (r["condition"] == "below" and value < r["value"])
            or (r["condition"] == "above" and value > r["value"]))
+    vars_.setdefault("lines", "")
+    vars_.setdefault("cheapest_day", "")
     if r["metric"] == "co2":
         vars_.update(g=f"{value:.0f}", kr="", ore="", emoji="🌱")
     else:
@@ -366,6 +389,24 @@ def evaluate(conn, s, r: dict, now: datetime | None = None):
     except (KeyError, IndexError, ValueError) as exc:
         text = f"(fel i mallen: {exc}) " + DEFAULT_TEMPLATES[r["metric"]].format(**vars_)
     return {"available": True, "value": round(value, 4), "met": met, "text": text}
+
+
+def coming_days(conn, s, today, n=7):
+    """[(date, avg total kr, is_real)] for up to n days from tomorrow: real prices where published, else the forecast."""
+    out = []
+    fc_rows = conn.execute("SELECT ts, p50 FROM price_forecast WHERE area=? AND ts >= ?",
+                           (s["area"], int(midnight(today + timedelta(days=1)).timestamp()))).fetchall()
+    fc = defaultdict(list)
+    for ts, p in fc_rows:
+        fc[datetime.fromtimestamp(ts, TZ).date()].append(total_ore(p / 10, s) / 100)
+    for i in range(1, n + 1):
+        d = today + timedelta(days=i)
+        sl = day_slots(conn, s, d)
+        if sl and covers_day(sl, d):
+            out.append((d, avg(sl), True))
+        elif len(fc.get(d, [])) >= 20:
+            out.append((d, sum(fc[d]) / len(fc[d]), False))
+    return out
 
 
 # ---------------- sending ----------------

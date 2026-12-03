@@ -54,6 +54,17 @@ The colours use your thresholds in kr/kWh: green below, white between, yellow ab
 below 25 g/kWh". It uses the zone's carbon intensity including imports for the latest hour ENTSO-E has published, usually the previous hour.
 Use <code>{g}</code> in your own message for the value.</p>
 
+<h2>Weekly forecast message</h2>
+<p>Pick <b>What: Coming days (forecast)</b> – or the ready-made <b>Veckoprognos</b> rule, Sundays at 18:00 – to get one message with a row per day for
+the next week: the real price where it's published (usually tomorrow) and the forecast after that, marked ≈, with the cheapest day highlighted.
+"Only if below" then means "only if the cheapest day is below".</p>
+<pre><code>📅 Home – laddpris kommande dagar
+🟢 mån 7/12 2,41 kr
+🟢 tis 8/12 ≈2,38 kr  ← billigast
+⚪ ons 9/12 ≈2,95 kr
+…
+≈ = prognos</code></pre>
+
 <h2>Coming days</h2>
 <p>Below today and tomorrow, the charging page shows the <a href="analysis.html#forecast">forecast</a> for the next six days as day averages, converted
 to your total price with the charger's fees and VAT. Handy for deciding whether to charge tonight or wait for the weekend.</p>

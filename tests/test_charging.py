@@ -132,3 +132,26 @@ def test_co2_rule(conn, monkeypatch):
     r = ch.clean_rule({"trigger": "price", "metric": "co2", "condition": "below", "value": 25})
     res = ch.evaluate(conn, s, r)
     assert res["met"] and res["text"].startswith("🌱 Charger 1: 21 g CO₂/kWh")
+
+
+def test_forecast_rule_lists_real_and_forecast_days(conn):
+    from datetime import time as dtime
+    now = datetime.now(TZ).replace(hour=18, minute=0, second=0, microsecond=0)
+    today = now.date()
+    s = charger(conn, name="Home", area="SE3", vat=0, fees=[])
+    add_prices(conn, "SE3", today + timedelta(days=1), lambda h: 200)          # tomorrow published: 2,00 kr
+    rows = []
+    for i, ore in ((2, 100), (3, 300)):                                         # forecast: 1,00 and 3,00 kr
+        for h in range(24):
+            ts = int(datetime.combine(today + timedelta(days=i), dtime(h), tzinfo=TZ).timestamp())
+            rows.append(("SE3", ts, ore * 10, ore * 10, ore * 10, 0))
+    with conn:
+        conn.executemany("INSERT INTO price_forecast (area, ts, p10, p50, p90, issued_at) VALUES (?,?,?,?,?,?)", rows)
+    r = ch.clean_rule({"trigger": "time", "time": "18:00", "weekdays": [6], "metric": "forecast"})
+    assert ch.describe(r) == "Sun at 18:00: price for the coming days (forecast)"
+    res = ch.evaluate(conn, s, r, now)
+    lines = res["text"].split("\n")
+    assert lines[0] == "📅 Home – laddpris kommande dagar"
+    assert lines[1].endswith(" 2,00 kr") and "≈" not in lines[1]                # real price
+    assert "≈1,00 kr  ← billigast" in lines[2] and "≈3,00 kr" in lines[3]
+    assert lines[-1] == "≈ = prognos" and res["value"] == 1.0

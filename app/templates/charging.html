@@ -82,6 +82,7 @@
   .days input { accent-color: var(--title); margin: 0; }
   .preview { margin-top: 10px; background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
   .preview .k { color: var(--muted); font-size: 12px; }
+  .preview > div { white-space: pre-line; }
   .presets { display: flex; gap: 6px; flex-wrap: wrap; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   td, th { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -230,6 +231,7 @@
               <option value="current">Price right now</option>
               <option value="window">Cheapest charging window</option>
               <option value="co2">CO₂ right now (g/kWh)</option>
+              <option value="forecast">Coming days (forecast)</option>
             </select>
           </label>
           <label class="f" data-show="day">For
@@ -257,7 +259,7 @@
       </div>
       <div class="hint" style="margin-top:10px">
         Message placeholders: <code>{emoji}</code> <code>{kr}</code> <code>{ore}</code> <code>{day}</code> <code>{date}</code>
-        <code>{time}</code> <code>{start}</code> <code>{end}</code> <code>{hours}</code> <code>{area}</code> <code>{charger}</code> <code>{g}</code> (CO₂).
+        <code>{time}</code> <code>{start}</code> <code>{end}</code> <code>{hours}</code> <code>{area}</code> <code>{charger}</code> <code>{g}</code> (CO₂), and for "Coming days" <code>{lines}</code> and <code>{cheapest_day}</code>.
         "Test" sends the message now, whatever the condition. Timed rules that can't run within 2 hours (server down) are skipped, not sent late.
       </div>
     </div>
@@ -561,7 +563,7 @@ function syncEditor() {
   if (tr === "published") $("eDay").value = "tomorrow";
   const m = $("eMetric").value;
   const show = {
-    time: tr === "time", metric: tr !== "published" || true, day: tr === "time" && !["current", "co2"].includes(m),
+    time: tr === "time", metric: tr !== "published" || true, day: tr === "time" && !["current", "co2", "forecast"].includes(m),
     window: m === "window", value: $("eCond").value !== "always",
   };
   document.querySelectorAll("#editor [data-show]").forEach(el => el.style.display = show[el.dataset.show] ? "" : "none");
