@@ -150,6 +150,7 @@
     <h2>Today and tomorrow</h2>
     <div class="row">
       <label class="toggle"><input type="checkbox" id="quarter"> 15 min</label>
+      <label class="toggle" id="cmpToggle"><input type="checkbox" id="cmpLine" checked> <span id="cmpText">Compare</span></label>
       <div class="legend" id="legend"></div>
     </div>
     <div class="card"><div class="chart"><canvas id="dayChart"></canvas></div></div>
@@ -362,10 +363,16 @@ async function loadOverview() {
   const nowTs = Date.parse(d.now) / 1000;
   const nowIdx = all.findIndex(s => s.ts <= nowTs && nowTs < s.end);
   if (charts.day) charts.day.destroy();
+  const cmpModel = d.today?.compare || d.tomorrow?.compare || "daily";
+  const cmpName = cmpModel === "spot" ? "at spot price" : "at the day's average";
+  $("cmpText").textContent = cmpModel === "spot" ? "Compare with spot" : "Compare with day average";
   charts.day = new Chart($("dayChart"), {
     type: "bar",
     data: { labels, datasets: [{
-      data: all.map(s => s.kr), backgroundColor: all.map((s, i) => LEVEL[s.level] + (nowIdx >= 0 && i < nowIdx ? "99" : "")),
+      type: "line", label: cmpName, data: $("cmpLine").checked ? all.map(s => s.alt) : [], borderColor: "#1E272E", backgroundColor: "#1E272E",
+      borderWidth: 2.5, borderDash: [6, 4], pointRadius: 0, stepped: "middle", spanGaps: false, order: -1,
+    }, {
+      label: "Your price", data: all.map(s => s.kr), backgroundColor: all.map((s, i) => LEVEL[s.level] + (nowIdx >= 0 && i < nowIdx ? "99" : "")),
       borderColor: all.map((s, i) => i === nowIdx ? "#1E272E" : "rgba(0,0,0,.3)"), borderWidth: all.map((s, i) => i === nowIdx ? 2.5 : 1),
       categoryPercentage: .9, barPercentage: .95,
     }] },
@@ -382,10 +389,14 @@ async function loadOverview() {
       },
     }],
     options: {
-      responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+      responsive: true, maintainAspectRatio: false, animation: { duration: 200 }, interaction: { mode: "index", intersect: false },
       plugins: { legend: { display: false }, tooltip: { callbacks: {
         title: items => { const s = all[items[0].dataIndex]; return `${new Date(s.ts * 1000).toLocaleDateString("sv-SE", { weekday: "long" })} ${s.t}`; },
-        label: it => { const s = all[it.dataIndex]; return [` ${fmt(s.kr)} kr/kWh`, ` ${settings.pricing === "spot" ? "spot" : "energy"} ${fmt(s.spot, 1)} öre/kWh`]; } } } },
+        label: it => {
+          const s = all[it.dataIndex];
+          if (it.dataset.type === "line") return s.alt == null ? null : ` ${cmpName}: ${fmt(s.alt)} kr/kWh (${s.alt < s.kr ? "−" : "+"}${fmt(Math.abs(s.alt - s.kr))})`;
+          return [` your price: ${fmt(s.kr)} kr/kWh`, ` ${settings.pricing === "spot" ? "spot" : "energy"} ${fmt(s.spot, 1)} öre/kWh`];
+        } } } },
       scales: {
         x: { ticks: { color: "#2b2b2b", autoSkip: true, maxTicksLimit: 24, maxRotation: 0 }, grid: { display: false } },
         y: { beginAtZero: true, title: { display: true, text: "kr/kWh", color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
@@ -646,6 +657,7 @@ async function loadLog() {
 }
 
 $("quarter").onchange = loadOverview;
+$("cmpLine").onchange = loadOverview;
 document.querySelectorAll("#histSeg button").forEach(b => b.onclick = () => { histDays = b.dataset.days; loadHistory(); });
 $("logout").onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); location.replace(location.pathname + location.search); };
 

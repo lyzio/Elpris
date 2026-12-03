@@ -180,24 +180,34 @@ def charger_one(cid):
     return jsonify(charger=_public(ch.update_charger(conn, cid, request.get_json(force=True), bp.areas)))
 
 
+def _to_hours(sl):
+    hours = {}
+    for st, en, spot, kr in sl:
+        h = hours.setdefault(st - st % 3600, [0.0, 0.0, 0])
+        h[0] += spot * (en - st)
+        h[1] += kr * (en - st)
+        h[2] += en - st
+    return [(h, h + 3600, v[0] / v[2], v[1] / v[2]) for h, v in sorted(hours.items())]
+
+
 def _day_payload(conn, s, d, quarter):
     sl = ch.day_slots(conn, s, d)
     if not sl:
         return None
+    # comparison line: spot per slot for daily/fixed chargers, the day's average for spot chargers (same fees and VAT)
+    alt_model = "daily" if s.get("pricing", "spot") == "spot" else "spot"
+    alt = ch.day_slots(conn, {**s, "pricing": alt_model}, d)
     if not quarter:                                       # aggregate to hours
-        hours = {}
-        for st, en, spot, kr in sl:
-            h = hours.setdefault(st - st % 3600, [0.0, 0.0, 0])
-            h[0] += spot * (en - st)
-            h[1] += kr * (en - st)
-            h[2] += en - st
-        sl = [(h, h + 3600, v[0] / v[2], v[1] / v[2]) for h, v in sorted(hours.items())]
+        sl, alt = _to_hours(sl), _to_hours(alt)
+    alt_by = {st: kr for st, _en, _sp, kr in alt}
     a = ch.avg(sl)
     lo, hi = min(sl, key=lambda x: x[3]), max(sl, key=lambda x: x[3])
     return {
         "date": d.isoformat(),
         "complete": ch.covers_day(sl, d),
+        "compare": alt_model,
         "slots": [{"t": ch.hhmm(st), "ts": st, "end": en, "spot": round(spot, 2), "kr": round(kr, 3),
+                   "alt": None if alt_by.get(st) is None else round(alt_by[st], 3),
                    "level": ch.level(kr, s)} for st, en, spot, kr in sl],
         "avg": round(a, 3), "avg_level": ch.level(a, s),
         "min": {"kr": round(lo[3], 3), "t": ch.hhmm(lo[0])},
