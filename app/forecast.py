@@ -258,9 +258,52 @@ def run(conn, do_backtest=True):
             conn.execute("DELETE FROM price_forecast WHERE area=?", (z,))
             conn.executemany("INSERT INTO price_forecast (area, ts, p10, p50, p90, issued_at) VALUES (?,?,?,?,?,?)",
                              [(z, h, float(a), float(b), float(c), issued) for h, a, b, c in zip(hours, lo, mid, hi)])
+            save_snapshot(conn, z, now, hours, lo, mid, hi)
         metrics = backtest(data, z) if do_backtest else None
         _store_eval(conn, z, metrics, None, keep_old=not do_backtest)
         log.info("%s: forecast %d hours from %s, backtest %s", z, len(hours), known + timedelta(days=1), metrics)
+
+
+SNAPSHOT_HOUR = int(os.environ.get("FORECAST_SNAPSHOT_HOUR", "14"))
+
+
+def save_snapshot(conn, z, now, hours, lo, mid, hi):
+    """Keep the first forecast made after SNAPSHOT_HOUR each day (tomorrow's prices are out by then), for later scoring."""
+    if now.hour < SNAPSHOT_HOUR:
+        return False
+    day = now.date().isoformat()
+    if conn.execute("SELECT 1 FROM forecast_history WHERE area=? AND issued_day=? LIMIT 1", (z, day)).fetchone():
+        return False
+    rows = [(z, day, h, (datetime.fromtimestamp(h, TZ).date() - now.date()).days, float(a), float(b), float(c))
+            for h, a, b, c in zip(hours, lo, mid, hi)]
+    conn.executemany("INSERT OR IGNORE INTO forecast_history (area, issued_day, ts, days_ahead, p10, p50, p90) VALUES (?,?,?,?,?,?,?)",
+                     rows)
+    log.info("%s: saved forecast snapshot for %s (%d hours)", z, day, len(rows))
+    return True
+
+
+def accuracy(conn, z, since_ts, until_ts):
+    """Score saved forecasts against the real prices. Returns per days_ahead: n, mae, bias, band hit (öre/kWh)."""
+    rows = conn.execute("SELECT start_ts, end_ts - start_ts, price FROM prices WHERE area=? AND start_ts >= ? AND start_ts < ?",
+                        (z, since_ts, until_ts)).fetchall()
+    actual = market.hourly(rows)
+    by = defaultdict(lambda: [0, 0.0, 0.0, 0])
+    pairs = []
+    for ts, ahead, lo, mid, hi, issued in conn.execute(
+        """SELECT ts, days_ahead, p10, p50, p90, issued_day FROM forecast_history
+           WHERE area=? AND ts >= ? AND ts < ? ORDER BY ts""", (z, since_ts, until_ts)):
+        a = actual.get(ts)
+        if a is None:
+            continue
+        b = by[ahead]
+        b[0] += 1
+        b[1] += abs(mid - a)
+        b[2] += mid - a
+        b[3] += int(lo <= a <= hi)
+        pairs.append((ts, ahead, lo, mid, hi, a, issued))
+    stats = [{"days_ahead": k, "hours": n, "mae": round(e / n / 10, 1), "bias": round(bias / n / 10, 1),
+              "band_hit": round(hit / n, 2)} for k, (n, e, bias, hit) in sorted(by.items()) if n]
+    return stats, pairs, actual
 
 
 def _store_eval(conn, z, metrics, message, keep_old=False):

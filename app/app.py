@@ -395,6 +395,34 @@ def api_forecast():
     return jsonify({**forecast_payload(db(), zone), "unit": UNIT})
 
 
+@app.route("/api/forecast/history")
+def api_forecast_history():
+    """How close saved forecasts came: stats per days ahead, and actual vs forecast made N days before."""
+    import forecast
+    zone = request.args.get("zone", AREAS[0])
+    if zone not in AREAS:
+        abort(400, "unknown zone")
+    days = min(max(int(request.args.get("days", "30")), 1), 730)
+    end = datetime.now(TZ)
+    start = end - timedelta(days=days)
+    stats, pairs, actual = forecast.accuracy(db(), zone, int(start.timestamp()), int(end.timestamp()))
+    aheads = [s["days_ahead"] for s in stats]
+    ahead = int(request.args.get("ahead") or (aheads[0] if aheads else 2))
+    fc = {ts: (lo, mid, hi, issued) for ts, a_, lo, mid, hi, _act, issued in pairs if a_ == ahead}
+    first = min(fc) if fc else None
+    series = []
+    for ts in sorted(actual):
+        if first is None or ts < first - 86400:
+            continue
+        f = fc.get(ts)
+        series.append({"ts": ts, "label": datetime.fromtimestamp(ts, TZ).strftime("%a %d/%m %H:%M"),
+                       "actual": round(actual[ts] / 10, 1),
+                       "p10": round(f[0] / 10, 1) if f else None, "p50": round(f[1] / 10, 1) if f else None,
+                       "p90": round(f[2] / 10, 1) if f else None, "issued": f[3] if f else None})
+    first_saved = db().execute("SELECT MIN(issued_day) FROM forecast_history WHERE area=?", (zone,)).fetchone()[0]
+    return jsonify(zone=zone, days=days, ahead=ahead, stats=stats, series=series, first_saved=first_saved, unit=UNIT)
+
+
 @app.route("/map")
 def map_page():
     return render_template("map.html", unit=UNIT)

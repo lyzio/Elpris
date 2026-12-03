@@ -115,6 +115,20 @@ CREATE TABLE IF NOT EXISTS price_forecast (
     issued_at INTEGER NOT NULL,
     PRIMARY KEY (area, ts)
 );
+-- Every day's forecast as it was issued (one snapshot per zone and day, taken after tomorrow's prices are out),
+-- so it can later be compared with the real prices.
+CREATE TABLE IF NOT EXISTS forecast_history (
+    area       TEXT    NOT NULL,
+    issued_day TEXT    NOT NULL,             -- YYYY-MM-DD the forecast was made
+    ts         INTEGER NOT NULL,             -- hour it is for
+    days_ahead INTEGER NOT NULL,             -- target day - issued day
+    p10        REAL    NOT NULL,             -- SEK/MWh
+    p50        REAL    NOT NULL,
+    p90        REAL    NOT NULL,
+    PRIMARY KEY (area, issued_day, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_fh_ts ON forecast_history (area, ts);
+
 CREATE TABLE IF NOT EXISTS forecast_eval (
     area    TEXT PRIMARY KEY,
     metrics TEXT,                            -- JSON backtest: mae, mae_naive (öre/kWh), band_hit, hours, days

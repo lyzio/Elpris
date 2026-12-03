@@ -40,3 +40,18 @@ def test_forecast_learns_wind(conn, monkeypatch):
     import json
     ev = json.loads(conn.execute("SELECT metrics FROM forecast_eval WHERE area='SE3'").fetchone()[0])
     assert ev["mae"] < ev["mae_naive"]                         # wind explains the price, the naive guess can't know it
+
+
+def test_snapshot_once_per_day_and_scoring(conn):
+    now = datetime.now(TZ).replace(hour=15, minute=0, second=0, microsecond=0)
+    hours = [int((now + timedelta(days=2)).replace(hour=h).timestamp()) for h in range(3)]
+    lo, mid, hi = [900.0] * 3, [1000.0] * 3, [1100.0] * 3
+    assert forecast.save_snapshot(conn, "SE3", now, hours, lo, mid, hi)
+    assert not forecast.save_snapshot(conn, "SE3", now + timedelta(hours=3), hours, lo, mid, hi)   # one per day
+    assert not forecast.save_snapshot(conn, "SE4", now.replace(hour=9), hours, lo, mid, hi)       # too early
+    with conn:
+        conn.executemany("INSERT INTO prices VALUES ('SE3', ?, ?, ?)",
+                         [(h, h + 3600, p) for h, p in zip(hours, (1000.0, 1200.0, 950.0))])
+    stats, pairs, _ = forecast.accuracy(conn, "SE3", hours[0], hours[-1] + 3600)
+    assert stats == [{"days_ahead": 2, "hours": 3, "mae": round((0 + 200 + 50) / 3 / 10, 1),
+                      "bias": round((0 - 200 + 50) / 3 / 10, 1), "band_hit": round(2 / 3, 2)}]

@@ -104,3 +104,8 @@ def test_forecast_api_without_data(client):
     login(client)
     cid = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
     assert client.get(f"/charging/api/c/{cid}/forecast").status_code == 200
+
+
+def test_forecast_history_api_empty(client):
+    d = client.get("/api/forecast/history?zone=SE3&days=30").get_json()
+    assert d["stats"] == [] and d["series"] == [] and d["first_saved"] is None
