@@ -267,7 +267,7 @@ async function api(path, opts = {}) {
     ...opts, headers: { "Content-Type": "application/json", "X-Elpris": "1", ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (r.status === 401) { location.reload(); throw new Error("login"); }
+  if (r.status === 401) { location.replace(location.pathname + location.search); throw new Error("login"); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
   return d;
@@ -518,7 +518,7 @@ async function loadLog() {
 
 $("quarter").onchange = loadOverview;
 document.querySelectorAll("#histSeg button").forEach(b => b.onclick = () => { histDays = b.dataset.days; loadHistory(); });
-$("logout").onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); location.reload(); };
+$("logout").onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); location.replace(location.pathname + location.search); };
 
 $("delCharger").onclick = async () => {
   if (!confirm(`Delete charger "${settings.name}" and all its rules?`)) return;

@@ -53,7 +53,7 @@ async function submit() {
       body: JSON.stringify({ pin: pin.value }),
     });
     const d = await r.json().catch(() => ({}));
-    if (r.ok) { location.reload(); return; }
+    if (r.ok) { location.replace(location.pathname + location.search); return; }
     card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
     if (r.status === 429) msg.textContent = `Too many attempts. Try again in ${Math.ceil((d.retry || 60) / 60)} min.`;
     else msg.textContent = d.left != null ? `Wrong PIN – ${d.left} attempt${d.left === 1 ? "" : "s"} left` : "Wrong PIN";

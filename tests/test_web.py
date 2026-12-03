@@ -26,6 +26,12 @@ def test_public_pages(client):
         assert client.get(url).status_code == 200, url
 
 
+def test_page_is_never_cached(client):
+    assert client.get("/charging").headers["Cache-Control"] == "no-store"
+    login(client)
+    assert client.get("/charging").headers["Cache-Control"] == "no-store"
+
+
 def test_pin_lockout_and_csrf(client):
     assert client.get("/charging/api/chargers").status_code == 401
     assert client.post("/charging/login", json={"pin": "123456"}).status_code == 403   # no CSRF header

@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timedelta
 from functools import wraps
 
-from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, session
+from flask import Blueprint, abort, current_app, jsonify, make_response, redirect, render_template, request, session
 
 import charging as ch
 from db import DB_PATH
@@ -90,10 +90,14 @@ def api(f):
 @bp.route("/")
 def page():
     if not PIN:
-        return render_template("charging_login.html", configured=False), 503
-    if not authed():
-        return render_template("charging_login.html", configured=True)
-    return render_template("charging.html", areas=bp.areas, unit=bp.unit)
+        resp = make_response(render_template("charging_login.html", configured=False), 503)
+    elif not authed():
+        resp = make_response(render_template("charging_login.html", configured=True))
+    else:
+        resp = make_response(render_template("charging.html", areas=bp.areas, unit=bp.unit))
+    # The same URL shows either the PIN box or the page, so the browser must never reuse a stored copy.
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.route("/login", methods=["POST"])
