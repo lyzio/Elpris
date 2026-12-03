@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elpris Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='leaflet/leaflet.css') }}">
+<script src="{{ url_for('static', filename='leaflet/leaflet.js') }}"></script>
+<style>
+  :root { --bg: #1E272E; --title: #F53B57; --chart-bg: #e1e1e1; --panel: #26323a; --line: #34434d; --text: #d2dae2; --muted: #8d9aa5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "IBM Plex Sans", system-ui, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 40px; }
+  header { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { color: var(--title); font-weight: 600; font-size: 28px; margin: 0; }
+  header a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+  header a:hover { color: var(--text); }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .ctl { display: inline-flex; gap: 6px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+  .ctl button, .ctl input, .ctl select { background: transparent; color: var(--text); border: 0; font: inherit; cursor: pointer; color-scheme: dark; }
+  .ctl select option { background: var(--panel); }
+  .ctl input[type=range] { width: 260px; accent-color: var(--title); }
+  .ctl input[type=checkbox] { accent-color: var(--title); }
+  .hour { font: 500 20px "IBM Plex Mono", monospace; color: #fff; min-width: 64px; text-align: center; }
+  #play { font-size: 15px; }
+  #map { height: 640px; border-radius: 10px; border: 1px solid var(--line); background: var(--chart-bg); }
+  .legend { position: absolute; right: 10px; bottom: 24px; z-index: 500; background: rgba(255,255,255,.92); color: #1E272E; border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 170px; }
+  .legend .bar { height: 10px; border-radius: 3px; margin: 4px 0; }
+  .legend .ends { display: flex; justify-content: space-between; font-family: "IBM Plex Mono", monospace; }
+  .wrap { position: relative; }
+  .zl { background: rgba(30,39,46,.88); color: #fff; border-radius: 6px; padding: 2px 6px; font: 500 11px/1.25 "IBM Plex Sans", sans-serif; text-align: center; white-space: nowrap;
+        transform: translate(-50%, -50%); width: max-content; pointer-events: none; }
+  .zl b { font-family: "IBM Plex Mono", monospace; font-weight: 500; font-size: 12px; }
+  .arrow { color: #1E272E; font-size: 18px; line-height: 18px; width: 18px; height: 18px; text-align: center; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+  .warrow { width: 22px; height: 22px; display: grid; place-items: center; }
+  .warrow span { display: block; color: #0b4f6c; font-size: 16px; line-height: 16px; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 12px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font: 500 20px "IBM Plex Mono", monospace; color: #fff; }
+  .stat .s { color: var(--muted); font-size: 12px; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 10px; }
+  .src { color: var(--muted); font-size: 12px; margin-top: 18px; }
+  .src a { color: var(--muted); }
+  .chip { font-size: 12px; color: var(--muted); }
+  @media (max-width: 860px) {
+    #map { height: 70vh; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .ctl input[type=range] { width: 150px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Map</h1>
+    <a href="{{ url_for('index') }}">Prices</a>
+    <a href="{{ url_for('analysis_page') }}">Analysis</a>
+  </header>
+
+  <div class="controls">
+    <div class="ctl"><button id="prev" aria-label="Previous day">‹</button><input type="date" id="date"><button id="next" aria-label="Next day">›</button></div>
+    <div class="ctl"><button id="play" title="Play the day">▶</button><input type="range" id="hour" min="0" max="23" value="0"><span class="hour" id="hourLabel">–</span></div>
+    <label class="ctl"><input type="checkbox" id="flows" checked> Flows</label>
+    <label class="ctl">SMHI <select id="smhi"><option value="">off</option><option value="wind">wind</option><option value="temp">temperature</option></select></label>
+    <span class="chip" id="smhiInfo"></span>
+  </div>
+
+  <div class="wrap">
+    <div id="map"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+  <p class="note">Zones coloured by day-ahead price for the selected hour ({{ unit }}, excl. VAT). Arrows show net physical flow between zones,
+    thicker = more MW. SMHI stations show the latest observed hour, independent of the slider.</p>
+  <p class="src"><a href="https://github.com/lyzio/Elpris">Elpris</a> · AGPL-3.0 · map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors ·
+    zone outlines: <a href="https://github.com/electricitymaps/electricitymaps-contrib">Electricity Maps</a> (AGPL-3.0) · data: Nord Pool, ENTSO-E, ECB, Open-Meteo, SMHI</p>
+</main>
+
+<script>
+const UNIT = {{ unit|tojson }};
+const TZ = "Europe/Stockholm";
+const fmt = (v, d = 1) => v == null ? "–" : Number(v).toLocaleString("sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const mw = v => v == null ? "–" : Math.round(v).toLocaleString("sv-SE").replace("-", "−");
+const $ = id => document.getElementById(id);
+const todayISO = () => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(new Date());
+const NAMES = { SE1: "SE1", SE2: "SE2", SE3: "SE3", SE4: "SE4", DE_LU: "DE", PL: "PL", LT: "LT", LV: "LV", EE: "EE", FI: "FI",
+                DK1: "DK1", DK2: "DK2", NO1: "NO1", NO2: "NO2", NO3: "NO3", NO4: "NO4", NO5: "NO5" };
+const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+const params = new URLSearchParams(location.search);
+const state = { date: /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") || "") ? params.get("date") : todayISO(), idx: null };
+let day = null, zones = null, labelPts = {}, zoneLayer, labelLayer = L.layerGroup(), flowLayer = L.layerGroup(), smhiLayer = L.layerGroup(), scale = [0, 1];
+
+const map = L.map("map", { zoomSnap: 0.25, minZoom: 3, maxZoom: 10 }).setView([60.5, 16], 4.75);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+}).addTo(map);
+labelLayer.addTo(map); flowLayer.addTo(map); smhiLayer.addTo(map);
+
+// green -> yellow -> red over the day's range
+const STOPS = [[47, 163, 107], [233, 184, 36], [217, 68, 58]];
+function color(v) {
+  if (v == null) return "#9aa3a8";
+  const t = Math.max(0, Math.min(1, (v - scale[0]) / ((scale[1] - scale[0]) || 1)));
+  const [a, b, k] = t < .5 ? [STOPS[0], STOPS[1], t * 2] : [STOPS[1], STOPS[2], (t - .5) * 2];
+  return `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * k))})`;
+}
+
+async function loadZones() {
+  zones = await (await fetch("{{ url_for('static', filename='geo/zones.geojson') }}")).json();
+  zones.features.forEach(f => labelPts[f.properties.zone] = f.properties.label);
+  zoneLayer = L.geoJSON(zones, {
+    style: () => ({ color: "#1E272E", weight: 1, fillOpacity: .62, fillColor: "#9aa3a8" }),
+    onEachFeature: (f, layer) => layer.on("mousemove", e => layer.bindTooltip(zoneTip(f.properties.zone), { sticky: true }).openTooltip(e.latlng)),
+  }).addTo(map);
+  const nordic = L.latLngBounds([]);
+  zoneLayer.eachLayer(l => { if (/^(SE|NO|FI)/.test(l.feature.properties.zone)) nordic.extend(l.getBounds()); });
+  map.fitBounds(nordic, { padding: [10, 10] });
+}
+
+function zoneTip(z) {
+  if (!day) return NAMES[z];
+  const i = state.idx, p = day.prices[z]?.[i];
+  let s = `<b>${NAMES[z]}</b> ${day.hours[i]}<br>${p == null ? "no price" : fmt(p) + " " + UNIT}`;
+  if (day.wind[z]) s += `<br>wind output ${mw(day.wind[z][i])} MW`;
+  if (day.load[z]) s += `<br>load ${mw(day.load[z][i])} MW`;
+  if (day.weather[z]?.ws100[i] != null) s += `<br>wind 100 m ${fmt(day.weather[z].ws100[i])} m/s from ${DIRS[Math.round(day.weather[z].dir[i] / 45) % 8]}`;
+  return s;
+}
+
+function render() {
+  if (!day || !zones) return;
+  const i = state.idx;
+  $("hourLabel").textContent = day.hours[i];
+  zoneLayer.setStyle(f => ({ color: "#1E272E", weight: 1, fillOpacity: .62, fillColor: color(day.prices[f.properties.zone]?.[i]) }));
+
+  labelLayer.clearLayers();
+  for (const [z, ll] of Object.entries(labelPts)) {
+    const p = day.prices[z]?.[i];
+    if (p == null && !z.startsWith("SE")) continue;
+    labelLayer.addLayer(L.marker(ll, { interactive: false, icon: L.divIcon({ className: "", html: `<div class="zl">${NAMES[z]}<br><b>${fmt(p)}</b></div>`, iconSize: null }) }));
+  }
+
+  flowLayer.clearLayers();
+  if ($("flows").checked) {
+    const maxMw = Math.max(1, ...day.flows.flatMap(f => f.mw.filter(v => v != null).map(Math.abs)));
+    for (const f of day.flows) {
+      const v = f.mw[i];
+      if (v == null || Math.abs(v) < 5 || !labelPts[f.from] || !labelPts[f.to]) continue;
+      const [a, b] = v >= 0 ? [f.from, f.to] : [f.to, f.from];
+      const A = L.latLng(labelPts[a]), B = L.latLng(labelPts[b]);
+      const w = 2 + 9 * Math.abs(v) / maxMw;
+      const tip = `${NAMES[a]} → ${NAMES[b]}: ${mw(Math.abs(v))} MW`;
+      flowLayer.addLayer(L.polyline([A, B], { color: "#1E272E", weight: w, opacity: .7, lineCap: "round" }).bindTooltip(tip, { sticky: true }));
+      const pa = map.latLngToLayerPoint(A), pb = map.latLngToLayerPoint(B);
+      const ang = Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI;
+      const mid = L.latLng((A.lat + B.lat) / 2, (A.lng + B.lng) / 2);
+      flowLayer.addLayer(L.marker(mid, { icon: L.divIcon({ className: "", iconSize: [18, 18], iconAnchor: [9, 9],
+        html: `<div class="arrow" style="transform:rotate(${ang}deg)">➤</div>` }) }).bindTooltip(tip));
+    }
+  }
+
+  const se = z => day.prices[z]?.[i];
+  const exp4 = day.flows.filter(f => (f.from === "SE4" && !f.to.startsWith("SE")) || (f.to === "SE4" && !f.from.startsWith("SE")))
+    .reduce((s, f) => f.mw[i] == null ? s : s + (f.from === "SE4" ? f.mw[i] : -f.mw[i]), 0);
+  const windSum = ["SE1", "SE2", "SE3", "SE4"].reduce((s, z) => s + (day.wind[z]?.[i] || 0), 0);
+  $("stats").innerHTML = [
+    ["SE1 / SE2", `${fmt(se("SE1"), 0)} / ${fmt(se("SE2"), 0)}`, UNIT],
+    ["SE3 / SE4", `${fmt(se("SE3"), 0)} / ${fmt(se("SE4"), 0)}`, UNIT],
+    ["SE4 to the continent", mw(exp4), "MW net export (negative = import)"],
+    ["Swedish wind output", windSum ? mw(windSum) : "–", "MW"],
+    ["Nuclear offline", mw(day.nuclear_off[i]), "MW, from outage reports"],
+  ].map(([k, v, s]) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+}
+
+function setLegend() {
+  const stops = [0, .25, .5, .75, 1].map(t => color(scale[0] + t * (scale[1] - scale[0])));
+  $("legend").innerHTML = `<div>Price, ${UNIT}</div><div class="bar" style="background:linear-gradient(90deg,${stops.join(",")})"></div>
+    <div class="ends"><span>${fmt(scale[0], 0)}</span><span>${fmt(scale[1], 0)}</span></div><div style="margin-top:4px;color:#555">grey = no data</div>`;
+}
+
+async function loadDay() {
+  history.replaceState(null, "", "?date=" + state.date);
+  $("date").value = state.date;
+  day = await (await fetch("api/map/day?date=" + state.date)).json();
+  const all = Object.values(day.prices).flat().filter(v => v != null).sort((a, b) => a - b);
+  scale = all.length ? [all[Math.floor(all.length * .03)], all[Math.floor(all.length * .97)]] : [0, 1];
+  if (scale[1] <= scale[0]) scale[1] = scale[0] + 1;
+  $("hour").max = day.hours.length - 1;
+  if (state.idx == null || state.idx >= day.hours.length) state.idx = day.now_index ?? 12;
+  $("hour").value = state.idx;
+  setLegend(); render();
+}
+
+let timer = null;
+$("play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; return; }
+  $("play").textContent = "❚❚";
+  timer = setInterval(() => { state.idx = (state.idx + 1) % day.hours.length; $("hour").value = state.idx; render(); }, 900);
+};
+$("hour").oninput = e => { state.idx = +e.target.value; render(); };
+$("flows").onchange = render;
+map.on("zoomend", render);
+const shift = n => { const d = new Date(state.date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); state.date = d.toISOString().slice(0, 10); loadDay(); };
+$("prev").onclick = () => shift(-1);
+$("next").onclick = () => shift(1);
+$("date").onchange = e => { if (e.target.value) { state.date = e.target.value; loadDay(); } };
+
+async function loadSmhi() {
+  smhiLayer.clearLayers();
+  const kind = $("smhi").value;
+  $("smhiInfo").textContent = "";
+  if (!kind) return;
+  $("smhiInfo").textContent = "loading SMHI…";
+  const r = await fetch("api/map/smhi?kind=" + kind);
+  const d = await r.json();
+  if (!r.ok) { $("smhiInfo").textContent = d.error || "SMHI unavailable"; return; }
+  let latest = 0;
+  for (const s of d.stations) {
+    latest = Math.max(latest, s.time || 0);
+    if (kind === "temp") {
+      const t = Math.max(-25, Math.min(25, s.value));
+      const c = t < 0 ? `rgb(${Math.round(90 + (t + 25) * 6)},${Math.round(140 + (t + 25) * 4)},230)` : `rgb(235,${Math.round(200 - t * 6)},${Math.round(120 - t * 4)})`;
+      smhiLayer.addLayer(L.circleMarker([s.lat, s.lon], { radius: 5, color: "#1E272E", weight: 1, fillColor: c, fillOpacity: .95 })
+        .bindTooltip(`${s.name}: ${fmt(s.value)} °C`));
+    } else {
+      const rot = s.dir == null ? null : (s.dir + 180) % 360;
+      const size = 10 + Math.min(14, s.value);
+      const html = rot == null ? `<span style="font-size:10px">●</span>` : `<span style="font-size:${size}px;transform:rotate(${rot - 90}deg)">➤</span>`;
+      smhiLayer.addLayer(L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "warrow", html, iconSize: [22, 22], iconAnchor: [11, 11] }) })
+        .bindTooltip(`${s.name}: ${fmt(s.value)} m/s${s.dir != null ? " from " + DIRS[Math.round(s.dir / 45) % 8] : ""}`));
+    }
+  }
+  $("smhiInfo").textContent = `${d.stations.length} SMHI stations` + (latest ? `, observed ${new Date(latest * 1000).toLocaleTimeString("sv-SE", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}` : "");
+}
+$("smhi").onchange = loadSmhi;
+
+loadZones().then(loadDay);
+</script>
+</body>
+</html>

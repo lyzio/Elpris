@@ -89,7 +89,8 @@
 <main>
   <header class="top">
     <h1>Elpris</h1>
-    <a href="{{ url_for('analysis_page') }}">Price vs weather →</a>
+    <a href="{{ url_for('analysis_page') }}">Analysis</a>
+    <a href="{{ url_for('map_page') }}">Map</a>
   </header>
   <p class="sub">Day-ahead prices for {{ areas|join(', ') }} · {{ unit }} excl. VAT and fees</p>
 

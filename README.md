@@ -15,6 +15,7 @@ it's cheap to charge.
 - **Weather** – wind at 10 m and turbine height, temperature and sunshine for a few points per zone (Open-Meteo).
 - **Market data** – neighbour prices, cross-border flows, wind output, load, hydro reservoirs and nuclear outages (ENTSO-E).
 - **Analysis** – every hour compared with its normal price, grouped by weather and market drivers.
+- **Map** – Nordic and Baltic zones coloured by price hour by hour, cable flows as arrows, live SMHI stations.
 - **Charging page** (6-digit PIN) – any number of chargers, each with its own zone, fees, VAT, colour thresholds,
   recipients and notification rules: daily price, tomorrow's prices, price-below-limit alerts, and the cheapest N-hour
   window before a set time.
@@ -51,4 +52,5 @@ the data beyond personal use. Not affiliated with any of them.
 ## License
 
 [GNU AGPL-3.0](LICENSE). If you run a modified version as a service for others, you must offer them its source.
-Chart.js (bundled in `app/static`) is MIT-licensed.
+Bundled: Chart.js (MIT), Leaflet (BSD-2-Clause), zone outlines from
+[Electricity Maps](https://github.com/electricitymaps/electricitymaps-contrib) (AGPL-3.0). Map tiles © OpenStreetMap contributors.

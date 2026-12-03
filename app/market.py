@@ -80,8 +80,7 @@ def nuclear_offline(conn, start_ts, end_ts):
            WHERE psr='B14' AND end_ts > ? AND start_ts < ? AND nominal_mw IS NOT NULL""",
         (start_ts, end_ts),
     ).fetchall()
-    if not rows:
-        return {}
+    # Callers only use this where outage data has been fetched (outage_coverage_start), so no rows means 0 MW offline.
     # Several documents can cover the same unit and hour; take the largest reduction per unit.
     per_unit = {}
     for unit, nominal, s, e, avail in rows:

@@ -9,6 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import analysis
 import charging_web
+import mapdata
 import market
 from db import connect
 
@@ -330,6 +331,31 @@ def api_analysis():
     except ValueError:
         abort(400, "bad days")
     return jsonify(analysis.compute(db(), area, max(days, 0)))
+
+
+@app.route("/map")
+def map_page():
+    return render_template("map.html", unit=UNIT)
+
+
+@app.route("/api/map/day")
+def api_map_day():
+    try:
+        d = date.fromisoformat(request.args.get("date") or datetime.now(TZ).date().isoformat())
+    except ValueError:
+        abort(400, "bad date")
+    return jsonify(mapdata.day(db(), d))
+
+
+@app.route("/api/map/smhi")
+def api_map_smhi():
+    kind = request.args.get("kind", "wind")
+    if kind not in ("wind", "temp"):
+        abort(400, "kind must be wind or temp")
+    try:
+        return jsonify(stations=mapdata.smhi(kind), source="SMHI open data, latest hour")
+    except Exception as exc:                          # noqa: BLE001 - shown on the map, not fatal
+        return jsonify(stations=[], error=f"SMHI unavailable: {exc}"[:300]), 502
 
 
 @app.route("/api/status")

@@ -44,6 +44,18 @@ forecast the market saw when prices were set the day before.</p>
   <li><b>Hydro reservoirs</b> – weekly filling in Sweden and Norway. Moves slowly, but sets the overall Nordic price level.</li>
 </ul>
 
+<h2 id="map">Map</h2>
+<figure><img src="img/map.png" alt="Map of Nordic and Baltic bidding zones coloured by price, with flow arrows and SMHI wind stations"><figcaption>One hour on the map: prices per zone, net flows between zones and SMHI wind observations.</figcaption></figure>
+<p>At <code>/map</code>: pick a day and move the slider (or press ▶) to step through its hours.</p>
+<ul>
+  <li><b>Zones</b> – SE1–SE4, Norway, Finland, Denmark, Germany, Poland and the Baltics, coloured by that hour's day-ahead price on a
+    scale fitted to the day. Hover a Swedish zone for wind output, load and wind at 100 m.</li>
+  <li><b>Flows</b> – net physical flow on each cable pair Elpris fetches, as an arrow in the direction of the flow; thicker means more MW.</li>
+  <li><b>SMHI</b> – live observations from SMHI's open data: wind (arrows point the way the wind blows) or temperature. These are always the latest
+    observed hour, not the hour on the slider.</li>
+</ul>
+<p>Background map © OpenStreetMap contributors; zone outlines from Electricity Maps (AGPL-3.0).</p>
+
 <h2>Caveats</h2>
 <ul>
   <li>Grouping shows association, not cause. Windy weather is often mild weather, so wind and temperature overlap.</li>

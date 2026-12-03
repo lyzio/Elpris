@@ -43,9 +43,10 @@ TOKEN = os.environ.get("ENTSOE_TOKEN", "").strip()
 BACKFILL_DAYS = int(os.environ.get("ENTSOE_BACKFILL_DAYS", os.environ.get("BACKFILL_DAYS", "1095")))
 TICK = float(os.environ.get("ENTSOE_TICK", "3"))                 # seconds between requests (limit is 400/min)
 SE_ZONES = ["SE1", "SE2", "SE3", "SE4"]
-PRICE_ZONES = [z.strip() for z in os.environ.get("ENTSOE_PRICE_ZONES", "SE1,SE2,SE3,SE4,DE_LU,PL,LT,DK2,DK1,FI").split(",") if z.strip()]
+PRICE_ZONES = [z.strip() for z in os.environ.get("ENTSOE_PRICE_ZONES", "SE1,SE2,SE3,SE4,DE_LU,PL,LT,DK2,DK1,FI,NO1,NO2,NO3,NO4,NO5,EE,LV").split(",") if z.strip()]
 FLOW_PAIRS = [tuple(p.split("-")) for p in os.environ.get(
-    "ENTSOE_FLOW_PAIRS", "SE4-DE_LU,SE4-PL,SE4-LT,SE4-DK2,SE3-SE4,SE2-SE3,SE3-DK1,SE3-FI,SE3-NO1").split(",") if p.strip()]
+    "ENTSOE_FLOW_PAIRS",
+    "SE4-DE_LU,SE4-PL,SE4-LT,SE4-DK2,SE3-SE4,SE2-SE3,SE1-SE2,SE3-DK1,SE3-FI,SE1-FI,SE3-NO1,SE2-NO3,SE2-NO4,SE1-NO4").split(",") if p.strip()]
 OUTAGE_ZONES = [z.strip() for z in os.environ.get("ENTSOE_OUTAGE_ZONES", "SE3").split(",") if z.strip()]
 
 log = logging.getLogger("entsoe")

@@ -55,3 +55,26 @@ def test_chargers_and_rules(client):
     assert client.delete(f"/charging/api/c/{cid}", headers=H).status_code == 200
     assert client.delete(f"/charging/api/c/{first[0]['id']}", headers=H).status_code == 400      # last one stays
     assert client.get("/ladd").status_code == 301
+
+
+def test_map_endpoints(client, monkeypatch):
+    import mapdata
+    assert client.get("/map").status_code == 200
+    d = client.get("/api/map/day?date=2026-12-02").get_json()
+    assert len(d["hours"]) == 24 and set(d["prices"]) >= {"SE1", "SE4", "DE_LU"}
+
+    sample = {"station": [
+        {"key": "1", "name": "A", "latitude": 59.3, "longitude": 18.0, "value": [{"date": 1796000000000, "value": "4.5", "quality": "G"}]},
+        {"key": "2", "name": "B", "latitude": 55.6, "longitude": 13.0, "value": []},
+    ]}
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return sample
+    monkeypatch.setattr(mapdata.requests, "get", lambda *a, **k: R())
+    mapdata._cache.clear()
+    st = client.get("/api/map/smhi?kind=wind").get_json()["stations"]
+    assert st == [{"key": "1", "name": "A", "lat": 59.3, "lon": 18.0, "value": 4.5, "time": 1796000000, "quality": "G", "dir": 4.5}]

@@ -26,6 +26,10 @@ Check each source's terms before using the data for anything beyond personal use
   <td>One request per 3 s: recent data refreshed every 30 min – 6 h, history back three years</td><td>Free token</td></tr>
 <tr><td><a href="https://open-meteo.com">Open-Meteo</a></td><td>Wind 10/100 m, gusts, temperature, sunshine, sunrise/sunset</td>
   <td>Forecast every 3 h, archive every 6 h</td><td>Free, no key, non-commercial use</td></tr>
+<tr><td><a href="https://opendata.smhi.se">SMHI</a></td><td>Latest-hour station observations: wind speed and direction, temperature (map only)</td>
+  <td>On demand, cached 10 min</td><td>Open data, credit SMHI</td></tr>
+<tr><td><a href="https://www.openstreetmap.org">OpenStreetMap</a></td><td>Background map tiles (map only)</td><td>Loaded by the browser</td>
+  <td>Free for light use, attribution required</td></tr>
 <tr><td><a href="https://data.ecb.europa.eu">European Central Bank</a></td><td>Daily EUR/SEK reference rate</td><td>Every 6 h</td><td>Free, no key</td></tr>
 </table>
 
@@ -48,6 +52,8 @@ Main tables: <code>prices</code>, <code>entsoe_series</code>, <code>outages</cod
 <tr><th>Endpoint</th><th>Returns</th></tr>
 <tr><td><code>/api/prices?view=hourly|quarter|daily|weekly|monthly&amp;date=YYYY-MM-DD</code></td><td>Prices per zone with weather and neighbour series</td></tr>
 <tr><td><code>/api/analysis?area=SE3&amp;days=365</code></td><td>Everything on the analysis page (<code>days=0</code> = all)</td></tr>
+<tr><td><code>/api/map/day?date=YYYY-MM-DD</code></td><td>Hour-by-hour zone prices, flows, wind output, load and nuclear offline for the map</td></tr>
+<tr><td><code>/api/map/smhi?kind=wind|temp</code></td><td>Latest SMHI station observations</td></tr>
 <tr><td><code>/api/status</code></td><td>How much data is stored and the last fetch</td></tr>
 <tr><td><code>/healthz</code></td><td><code>ok</code> when the database is reachable</td></tr>
 </table>
