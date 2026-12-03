@@ -126,3 +126,25 @@ def test_all_chargers_api(client):
     rid = client.post("/charging/api/c/0/rules", json={"trigger": "published", "metric": "avg"}, headers=H).get_json()["id"]
     assert [r["id"] for r in client.get("/charging/api/c/0/rules").get_json()["rules"]] == [rid]
     assert client.delete("/charging/api/c/0", headers=H).status_code == 400
+
+
+def test_public_charger_page(client):
+    login(client)
+    cid = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
+    token = client.post(f"/charging/api/c/{cid}/public", json={"enabled": True}, headers=H).get_json()["public_token"]
+    assert len(token) >= 12
+    anon = client.application.test_client()                       # no login
+    assert anon.get(f"/p/{token}").status_code == 200
+    d = anon.get(f"/p/{token}/data").get_json()
+    assert set(d) == {"name", "area", "thresholds", "now", "current", "today", "tomorrow"}   # no fees, targets or token
+    assert anon.get("/p/not-a-real-token-xx").status_code == 404
+    # a copied charger doesn't share the link; a new link kills the old one; off = gone
+    cid2 = client.post("/charging/api/chargers", json={"name": "Copy", "copy_from": cid}, headers=H).get_json()["id"]
+    assert [c for c in client.get("/charging/api/chargers").get_json()["chargers"] if c["id"] == cid2][0]["public_token"] == ""
+    new = client.post(f"/charging/api/c/{cid}/public", json={"enabled": True, "regenerate": True}, headers=H).get_json()["public_token"]
+    assert new != token and anon.get(f"/p/{token}").status_code == 404 and anon.get(f"/p/{new}").status_code == 200
+    client.post(f"/charging/api/c/{cid}/public", json={"enabled": False}, headers=H)
+    assert anon.get(f"/p/{new}/data").status_code == 404
+    # the token can't be set through normal settings
+    client.put(f"/charging/api/c/{cid}", json={"public_token": "abcdefghijklmnop"}, headers=H)
+    assert anon.get("/p/abcdefghijklmnop").status_code == 404

@@ -109,6 +109,7 @@
   .fcday .d { color: var(--muted); font-size: 13px; }
   .fcday .v { font: 500 22px "IBM Plex Mono", monospace; color: var(--tc); }
   .fcday .r { color: var(--muted); font-size: 12px; }
+  .pubbox { border-top: 1px solid var(--line); margin: 4px 0 14px; padding-top: 12px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #fff; color: #1E272E; padding: 9px 14px; border-radius: 8px; font-weight: 500;
            box-shadow: 0 6px 20px rgba(0,0,0,.35); display: none; z-index: 20; max-width: calc(100% - 32px); }
   .toast.err { background: #ffd9d6; }
@@ -302,6 +303,16 @@
           <label class="f">🔴 Red above, kr<input type="number" id="tRed" step="0.1"></label>
         </div>
         <p class="muted" id="example" style="margin:10px 0"></p>
+        <div class="pubbox">
+          <label class="toggle" style="background:none;border:0;padding:0"><input type="checkbox" id="pubOn"> Public page</label>
+          <div class="hint">A link anyone can open without the PIN, showing only this charger's price for today and tomorrow – no fees, rules or log.</div>
+          <div class="row" id="pubLinkRow" style="margin:8px 0 0;display:none">
+            <input type="text" id="pubLink" readonly style="flex:1;min-width:220px">
+            <button class="btn small" id="pubCopy">Copy</button>
+            <a class="btn small" id="pubOpen" target="_blank" rel="noopener">Open</a>
+            <button class="btn small danger" id="pubNew" title="The old link stops working">New link</button>
+          </div>
+        </div>
         <div class="row" style="margin:0">
           <button class="btn primary" id="saveSettings">Save settings</button>
           <button class="btn danger" id="delCharger">Delete charger</button>
@@ -473,6 +484,7 @@ async function loadChargers() {
   settings.fees.forEach(feeRow);
   $("example").textContent = `Example: spot ${settings.example.spot} öre/kWh → ${fmt(settings.example.kr)} kr/kWh in total.`;
   $("delCharger").style.display = chargerList.length > 1 ? "" : "none";
+  showPublic(settings.public_token);
   history.replaceState(null, "", "?c=" + cid);
 }
 function readPref() { try { return localStorage.getItem("elpris.charger"); } catch { return null; } }
@@ -542,6 +554,25 @@ $("lAdd").onclick = async () => {
 };
 
 $("addFee").onclick = () => feeRow();
+function showPublic(token) {
+  $("pubOn").checked = !!token;
+  $("pubLinkRow").style.display = token ? "" : "none";
+  const url = token ? new URL("{{ url_for('public.public_page', token='TOKEN') }}".replace("TOKEN", token), location.origin).href : "";
+  $("pubLink").value = url; $("pubOpen").href = url || "#";
+}
+async function setPublic(enabled, regenerate = false) {
+  try {
+    const d = await api(C("/public"), { method: "POST", body: { enabled, regenerate } });
+    settings.public_token = d.public_token; showPublic(d.public_token);
+    toast(!enabled ? "Public page turned off" : regenerate ? "New link – the old one no longer works" : "Public page on");
+  } catch (e) { toast(e.message, true); }
+}
+$("pubOn").onchange = e => setPublic(e.target.checked);
+$("pubNew").onclick = () => { if (confirm("Make a new link? The current one stops working.")) setPublic(true, true); };
+$("pubCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("pubLink").value); toast("Link copied"); }
+  catch { $("pubLink").select(); document.execCommand("copy"); toast("Link copied"); }
+};
 $("sPricing").onchange = () => $("sFixedWrap").style.display = $("sPricing").value === "fixed" ? "" : "none";
 $("saveSettings").onclick = async () => {
   const fees = [...$("fees").querySelectorAll("tbody tr")].map(tr => ({

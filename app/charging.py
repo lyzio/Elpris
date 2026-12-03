@@ -28,6 +28,7 @@ DEFAULT_CHARGER = {
     "targets": [],                                          # Apprise URLs; empty = APPRISE_URLS from .env
     "pricing": "spot",                                      # spot (per quarter) | daily (day's average spot) | fixed
     "fixed_ore": 0.0,                                       # energy price for "fixed", öre/kWh excl. VAT
+    "public_token": "",                                     # non-empty = public page at /p/<token>
 }
 SETTING_KEYS = tuple(DEFAULT_CHARGER)
 
@@ -140,6 +141,7 @@ def ensure_charger(conn):
 
 def create_charger(conn, settings: dict, areas=None):
     s = _clean(_merge(settings), settings, areas)
+    s["public_token"] = ""                                  # a copied charger never inherits the public link
     with conn:
         pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM chargers").fetchone()[0]
         cur = conn.execute("INSERT INTO chargers (settings, position, created_at) VALUES (?, ?, ?)",
@@ -154,6 +156,33 @@ def update_charger(conn, cid: int, new: dict, areas):
     with conn:
         conn.execute("UPDATE chargers SET settings=? WHERE id=?", (json.dumps({k: s[k] for k in SETTING_KEYS}), cid))
     return {"id": cid, **s}
+
+
+def set_public(conn, cid: int, enabled: bool, regenerate: bool = False):
+    """Turn the public page on/off; regenerate gives it a new link (the old one stops working)."""
+    import secrets
+    s = get_charger(conn, cid)
+    if s.get("all"):
+        raise ValueError("'All chargers' has no public page")
+    token = s.get("public_token") or ""
+    if not enabled:
+        token = ""
+    elif regenerate or not token:
+        token = secrets.token_urlsafe(12)
+    s["public_token"] = token
+    with conn:
+        conn.execute("UPDATE chargers SET settings=? WHERE id=?", (json.dumps({k: s[k] for k in SETTING_KEYS}), cid))
+    return token
+
+
+def charger_by_token(conn, token: str):
+    if not token or len(token) < 12:
+        return None
+    import hmac
+    for s in chargers(conn).values():
+        if s.get("public_token") and hmac.compare_digest(s["public_token"], token):
+            return s
+    return None
 
 
 def delete_charger(conn, cid: int):

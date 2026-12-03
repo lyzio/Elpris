@@ -53,6 +53,7 @@ def setup(app, db, areas, unit):
     bp.areas = areas
     bp.unit = unit
     app.register_blueprint(bp)
+    app.register_blueprint(pub)
 
     @app.route("/ladd")                            # old address
     def _old_ladd():
@@ -422,3 +423,54 @@ def charger_forecast(cid):
     for d in out["days"]:
         d["level"] = ch.level(d["p50"], s)
     return jsonify(out)
+
+
+@bp.route("/api/c/<int:cid>/public", methods=["POST"])
+@api
+def charger_public(cid):
+    conn = bp.db()
+    b = request.get_json(force=True)
+    token = ch.set_public(conn, cid, bool(b.get("enabled")), bool(b.get("regenerate")))
+    return jsonify(public_token=token)
+
+
+# ---------------- public page per charger (no PIN, opt-in, only today's and tomorrow's price) ----------------
+
+pub = Blueprint("public", __name__, url_prefix="/p")
+
+
+@pub.route("/<token>")
+def public_page(token):
+    s = ch.charger_by_token(bp.db(), token)
+    if not s:
+        abort(404)
+    resp = make_response(render_template("public.html", name=s["name"], area=s["area"]))
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+@pub.route("/<token>/data")
+def public_data(token):
+    conn = bp.db()
+    s = ch.charger_by_token(conn, token)
+    if not s:
+        abort(404)
+    now = datetime.now(ch.TZ)
+    today, tomorrow = now.date(), now.date() + timedelta(days=1)
+    cur = None
+    for st, en, _e, kr in ch.slots(conn, s, now - timedelta(hours=2), now + timedelta(hours=1)):
+        if st <= now.timestamp() < en:
+            cur = {"kr": round(kr, 3), "level": ch.level(kr, s), "from": ch.hhmm(st), "to": ch.hhmm(en)}
+
+    def day(d):
+        p = _day_payload(conn, s, d, False)
+        if not p:
+            return None
+        return {k: p[k] for k in ("date", "complete", "avg", "avg_level", "min", "max")} | {
+            "slots": [{k: x[k] for k in ("t", "ts", "end", "kr", "level")} for x in p["slots"]]}
+
+    resp = jsonify(name=s["name"], area=s["area"], thresholds=s["thresholds"], now=now.isoformat(), current=cur,
+                   today=day(today), tomorrow=day(tomorrow))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp

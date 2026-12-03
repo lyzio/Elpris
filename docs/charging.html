@@ -100,6 +100,12 @@ Elpris spreads the kWh evenly over the time and prices each part with that quart
   <li>Sessions where prices are missing show "–". <b>Download CSV</b> exports everything.</li>
 </ul>
 
+<h2>Public page per charger</h2>
+<p>Under <b>Charger settings</b>, tick <b>Public page</b> to get a link (<code>/p/…</code>) anyone can open without the PIN – handy for the family or a
+shared home screen. It shows only the charger's name and zone, the price right now, and today's and tomorrow's total price per hour with day averages,
+coloured by your thresholds. Fees, recipients, rules and the charging log are never shown. <b>New link</b> makes the old link stop working, and
+unticking the box turns the page off. Copying a charger never copies its link.</p>
+
 <h2>The PIN</h2>
 <ul>
   <li>Set with <code>CHARGING_PIN</code> in <code>.env</code>. Changing it logs out every device.</li>
