@@ -616,8 +616,10 @@ function syncEditor() {
   document.querySelectorAll("#editor [data-show]").forEach(el => el.style.display = show[el.dataset.show] ? "" : "none");
   $("eTemplate").placeholder = templates[m] || "";
   $("eValueLabel").textContent = m === "co2" ? "Limit, g CO₂/kWh" : "Limit, kr/kWh";
-  if (m === "co2" && +$("eValue").value < 5) $("eValue").value = 30;
-  if (m !== "co2" && +$("eValue").value >= 5) $("eValue").value = 1.5;
+  // only suggest a new limit when switching between a price (kr) and CO₂ (g) – never touch a value the user typed
+  const unit = m === "co2" ? "g" : "kr";
+  if (syncEditor.unit && syncEditor.unit !== unit) $("eValue").value = unit === "g" ? 30 : 1.5;
+  syncEditor.unit = unit;
   $("eValue").step = m === "co2" ? "1" : "0.05";
   $("eTplHint").textContent = "– leave empty for the default";
   clearTimeout(syncEditor.t); syncEditor.t = setTimeout(preview, 250);
@@ -636,6 +638,7 @@ function openEditor(id, r) {
   $("eMetric").value = r.metric || "avg"; $("eDay").value = r.day || "today"; $("eHours").value = r.hours || 4;
   $("eUntil").value = r.until || "07:00"; $("eCond").value = r.condition || "always"; $("eValue").value = r.value ?? 2.5;
   $("eTemplate").value = r.template || "";
+  syncEditor.unit = (r.metric || "avg") === "co2" ? "g" : "kr";
   $("editor").classList.add("show"); syncEditor();
   $("editor").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
