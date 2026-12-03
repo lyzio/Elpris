@@ -144,6 +144,8 @@ def logout():
 # ---------------- chargers ----------------
 
 def _public(s):
+    if s.get("all"):
+        return {**s, "uses_env_targets": not s["targets"] and bool(ch.env_targets())}
     return {**s, "effective_targets": len(ch.targets(s)), "uses_env_targets": not s["targets"] and bool(ch.env_targets()),
             "example": {"spot": 50, "kr": round(ch.total_ore(50.0, s) / 100, 3)}}
 
@@ -163,7 +165,8 @@ def chargers():
         return jsonify(id=cid)
     ch.ensure_charger(conn)
     return jsonify(chargers=[_public(s) for s in ch.chargers(conn).values()], areas=list(bp.areas),
-                   presets=ch.PRESETS, templates=ch.DEFAULT_TEMPLATES)
+                   presets=ch.PRESETS, templates=ch.DEFAULT_TEMPLATES, all=_public(ch.get_all(conn)),
+                   presets_all=ch.PRESETS_ALL, templates_all=ch.ALL_TEMPLATES)
 
 
 @bp.route("/api/c/<int:cid>", methods=["PUT", "DELETE"])

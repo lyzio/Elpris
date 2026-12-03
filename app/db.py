@@ -136,6 +136,10 @@ CREATE TABLE IF NOT EXISTS forecast_eval (
     updated INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS charge_settings (    -- settings for "All chargers" (charger id 0)
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL                      -- JSON
+);
 CREATE TABLE IF NOT EXISTS charge_sessions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     charger_id INTEGER NOT NULL,

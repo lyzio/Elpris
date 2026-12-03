@@ -155,3 +155,34 @@ def test_forecast_rule_lists_real_and_forecast_days(conn):
     assert lines[1].endswith(" 2,00 kr") and "≈" not in lines[1]                # real price
     assert "≈1,00 kr  ← billigast" in lines[2] and "≈3,00 kr" in lines[3]
     assert lines[-1] == "≈ = prognos" and res["value"] == 1.0
+
+
+def test_all_chargers_rules_pick_best_site(conn, monkeypatch):
+    now = datetime.now(TZ).replace(hour=20, minute=0, second=0, microsecond=0)
+    for d in (now.date(), now.date() + timedelta(days=1)):
+        add_prices(conn, "SE3", d, lambda h: 100)
+        add_prices(conn, "SE1", d, lambda h: 20 if 1 <= h < 5 else 60)
+    charger(conn, name="Home", area="SE3", vat=0, fees=[])
+    charger(conn, name="Cabin", area="SE1", vat=0, fees=[])
+    allc = ch.get_charger(conn, ch.ALL_ID)
+    r = ch.clean_rule({"trigger": "time", "time": "20:00", "metric": "window", "hours": 4, "until": "07:00"})
+    res = ch.evaluate(conn, allc, r, now)
+    lines = res["text"].split("\n")
+    assert lines[0] == "🔌 Ladda hos Cabin: 01:00–05:00, snitt 0,20 kr/kWh"
+    assert lines[1].startswith("1. Cabin 01:00–05:00") and lines[2].startswith("2. Home")
+    r = ch.clean_rule({"trigger": "published", "metric": "avg"})
+    assert ch.evaluate(conn, allc, r, now)["text"].startswith("🟢 Billigast imorgon: Cabin")
+    # the scheduler sends "all chargers" rules to the shared recipients
+    sent = []
+    monkeypatch.setattr(ch, "send", lambda targets, title, body: (sent.append((targets, title, body)) or (True, "ok")))
+    ch.update_all(conn, {"targets": ["json://example"]})
+    with conn:
+        conn.execute("INSERT INTO charge_rules (charger_id, rule, enabled, created_at) VALUES (0, ?, 1, 0)",
+                     (json.dumps(ch.clean_rule({"trigger": "time", "time": "20:00", "metric": "window", "hours": 4, "until": "07:00"})),))
+    assert len(ch.tick(conn, now)) == 1 and sent[0][0] == ["json://example"] and sent[0][1] == "Elpris Alla laddplatser"
+    try:
+        ch.delete_charger(conn, ch.ALL_ID)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")

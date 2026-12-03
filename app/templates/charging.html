@@ -24,6 +24,11 @@
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 18px; }
   .tabs button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; font: inherit; font-weight: 500; cursor: pointer; }
   .tabs button.active { background: var(--title); border-color: var(--title); color: #fff; }
+  body.allmode .pc { display: none !important; }
+  .allnote { display: none; color: var(--muted); margin: 0 0 6px; max-width: 760px; }
+  body.allmode .allnote { display: block; }
+  .tabs button.allbtn { border-style: dashed; }
+  .tabs button.allbtn.active { border-style: solid; }
   .tabs button.add { color: var(--muted); border-style: dashed; }
   .badge { font: 500 13px "IBM Plex Mono", monospace; background: var(--panel); border: 1px solid var(--line); padding: 2px 8px; border-radius: 6px; }
   nav { margin-left: auto; display: flex; gap: 14px; }
@@ -137,9 +142,11 @@
   </header>
   <div class="tabs" id="tabs"></div>
 
-  <div class="stats" id="stats"></div>
+  <div class="stats pc" id="stats"></div>
+  <p class="allnote" id="allNote">Rules here compare every charger – each with its own price area and fees – and tell you where and when it's cheapest.
+    Recipients set here are used for these rules only.</p>
 
-  <section>
+  <section class="pc">
     <h2>Today and tomorrow</h2>
     <div class="row">
       <label class="toggle"><input type="checkbox" id="quarter"> 15 min</label>
@@ -149,13 +156,13 @@
     <p class="muted" style="margin-top:6px">Total price incl. fees and VAT, kr/kWh. Tomorrow's prices come around 13:00.</p>
   </section>
 
-  <section>
+  <section class="pc">
     <h2>Coming days (forecast)</h2>
     <div class="fcdays" id="fcDays"></div>
     <p class="muted" id="fcNote" style="margin-top:6px"></p>
   </section>
 
-  <section>
+  <section class="pc">
     <h2>History</h2>
     <div class="row">
       <div class="seg" id="histSeg">
@@ -167,7 +174,7 @@
     <div class="card"><div class="chart" style="height:280px"><canvas id="histChart"></canvas></div></div>
   </section>
 
-  <section>
+  <section class="pc">
     <h2>Charging log</h2>
     <div class="panel">
       <div class="logform">
@@ -265,7 +272,7 @@
     </div>
   </section>
 
-  <section>
+  <section class="pc">
     <h2>Charger settings</h2>
     <div class="grid2">
       <div class="panel">
@@ -417,16 +424,25 @@ function feeRow(f = { name: "", ore: 0, vat: true }) {
 }
 async function loadChargers() {
   const d = await api("/api/chargers");
-  chargerList = d.chargers; areas = d.areas; presets = d.presets; templates = d.templates;
-  const want = +(new URLSearchParams(location.search).get("c") || readPref());
-  if (!chargerList.some(c => c.id === cid)) cid = (chargerList.find(c => c.id === want) || chargerList[0]).id;
-  settings = chargerList.find(c => c.id === cid);
+  chargerList = d.chargers; areas = d.areas;
+  const wantRaw = new URLSearchParams(location.search).get("c") ?? readPref();
+  const want = wantRaw === null || wantRaw === "" ? null : +wantRaw;
+  if (cid === null) cid = want === 0 ? 0 : (chargerList.find(c => c.id === want) || chargerList[0]).id;
+  if (cid !== 0 && !chargerList.some(c => c.id === cid)) cid = chargerList[0].id;
+  const all = cid === 0;
+  document.body.classList.toggle("allmode", all);
+  presets = all ? d.presets_all : d.presets; templates = all ? d.templates_all : d.templates;
+  settings = all ? d.all : chargerList.find(c => c.id === cid);
   $("tabs").innerHTML = chargerList.map(c => `<button data-c="${c.id}" class="${c.id === cid ? "active" : ""}">${esc(c.name)}</button>`).join("")
+    + (chargerList.length > 1 ? `<button data-c="0" class="allbtn ${all ? "active" : ""}" title="Compare all chargers">⇄ All chargers</button>` : "")
     + `<button class="add" id="addCharger">+ Add charger</button>`;
   $("tabs").querySelectorAll("[data-c]").forEach(b => b.onclick = () => switchCharger(+b.dataset.c));
   $("addCharger").onclick = addCharger;
   $("targets").value = settings.targets.join("\n");
   $("envHint").style.display = settings.uses_env_targets ? "" : "none";
+  $("areaBadge").textContent = all ? "all" : settings.area;
+  history.replaceState(null, "", "?c=" + cid);
+  if (all) return;
   $("sName").value = settings.name;
   $("sArea").innerHTML = areas.map(a => `<option ${a === settings.area ? "selected" : ""}>${a}</option>`).join("");
   $("sVat").value = settings.vat; $("sTitle").value = settings.title; $("sTitle").placeholder = "Elpris " + settings.name;
@@ -451,7 +467,10 @@ async function addCharger() {
   await switchCharger(d.id); toast(`Charger "${name}" added`);
 }
 const loadSettings = loadChargers;
-function loadAll() { loadOverview(); loadHistory(); loadRules(); loadLog(); loadSessions(); loadForecast(); }
+function loadAll() {
+  if (cid === 0) { loadRules(); loadLog(); return; }
+  loadOverview(); loadHistory(); loadRules(); loadLog(); loadSessions(); loadForecast();
+}
 
 async function loadForecast() {
   const d = await api(C("/forecast"));
@@ -619,7 +638,7 @@ $("delCharger").onclick = async () => {
   catch (e) { toast(e.message, true); }
 };
 loadChargers().then(loadAll);
-setInterval(() => { loadOverview(); loadLog(); }, 60000);
+setInterval(() => { if (cid !== 0) loadOverview(); loadLog(); }, 60000);
 </script>
 </body>
 </html>

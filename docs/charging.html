@@ -54,6 +54,16 @@ The colours use your thresholds in kr/kWh: green below, white between, yellow ab
 below 25 g/kWh". It uses the zone's carbon intensity including imports for the latest hour ENTSO-E has published, usually the previous hour.
 Use <code>{g}</code> in your own message for the value.</p>
 
+<h2>All chargers: where and when to charge</h2>
+<p>With two or more chargers, a <b>⇄ All chargers</b> tab appears. Rules there run for every charger – each with its own price area, fees and
+VAT – and tell you which one is cheapest. It has its own recipients. Ready-made rules: <b>Var ska jag ladda i natt?</b> (cheapest 4 hours before 07:00
+at each site), <b>Billigast imorgon</b> and <b>Veckoprognos alla platser</b>.</p>
+<pre><code>🔌 Ladda hos Stugan: 01:00–05:00, snitt 1,92 kr/kWh
+1. Stugan 01:00–05:00 1,92 kr
+2. Hemma 02:00–06:00 2,31 kr</code></pre>
+<p>"Only if below" applies to the best site. Placeholders: <code>{best}</code> (the cheapest charger), <code>{lines}</code> (the ranking) plus the usual
+<code>{kr}</code>, <code>{start}</code>, <code>{end}</code> and so on for the best site.</p>
+
 <h2>Weekly forecast message</h2>
 <p>Pick <b>What: Coming days (forecast)</b> – or the ready-made <b>Veckoprognos</b> rule, Sundays at 18:00 – to get one message with a row per day for
 the next week: the real price where it's published (usually tomorrow) and the forecast after that, marked ≈, with the cheapest day highlighted.

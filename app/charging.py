@@ -52,6 +52,22 @@ PRESETS = [
      "day": "today", "metric": "window", "hours": 4, "until": "07:00", "condition": "always"},
     {"name": "Veckoprognos", "trigger": "time", "time": "18:00", "weekdays": [6], "metric": "forecast", "condition": "always"},
 ]
+PRESETS_ALL = [
+    {"name": "Var ska jag ladda i natt?", "trigger": "time", "time": "20:00", "weekdays": [0, 1, 2, 3, 4, 5, 6],
+     "day": "today", "metric": "window", "hours": 4, "until": "07:00", "condition": "always"},
+    {"name": "Billigast imorgon", "trigger": "published", "day": "tomorrow", "metric": "avg", "condition": "always"},
+    {"name": "Veckoprognos alla platser", "trigger": "time", "time": "18:00", "weekdays": [6], "metric": "forecast",
+     "condition": "always"},
+]
+ALL_TEMPLATES = {
+    "window": "🔌 Ladda hos {best}: {start}–{end}, snitt {kr} kr/kWh\n{lines}",
+    "avg": "{emoji} Billigast {day}: {best}, {kr} kr/kWh i snitt\n{lines}",
+    "min": "{emoji} Lägsta pris {day}: {best} kl {time}, {kr} kr/kWh\n{lines}",
+    "max": "{emoji} Högsta pris {day}: {best} kl {time}, {kr} kr/kWh\n{lines}",
+    "current": "{emoji} Billigast just nu: {best}, {kr} kr/kWh\n{lines}",
+    "co2": "🌱 Renast just nu: {best}, {g} g CO₂/kWh\n{lines}",
+    "forecast": "📅 Var är det billigast att ladda kommande dagar?\n{lines}",
+}
 WEEKDAYS_SV = ["mån", "tis", "ons", "tor", "fre", "lör", "sön"]
 
 
@@ -73,7 +89,30 @@ def chargers(conn):
             for cid, raw in conn.execute("SELECT id, settings FROM chargers ORDER BY position, id")}
 
 
+ALL_ID = 0                                                  # pseudo charger: rules that compare every charger
+ALL_NAME = "Alla laddplatser"
+
+
+def get_all(conn):
+    vals = {k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM charge_settings")}
+    return {"id": ALL_ID, "all": True, "name": ALL_NAME, "title": vals.get("title", ""), "targets": vals.get("targets", [])}
+
+
+def update_all(conn, new: dict):
+    s = get_all(conn)
+    if "title" in new:
+        s["title"] = str(new["title"]).strip()[:80]
+    if "targets" in new:
+        s["targets"] = [u.strip() for u in new["targets"] if isinstance(u, str) and u.strip()][:10]
+    with conn:
+        for k in ("title", "targets"):
+            conn.execute("INSERT OR REPLACE INTO charge_settings (key, value) VALUES (?, ?)", (k, json.dumps(s[k])))
+    return s
+
+
 def get_charger(conn, cid: int):
+    if cid == ALL_ID:
+        return get_all(conn)
     row = conn.execute("SELECT settings FROM chargers WHERE id=?", (cid,)).fetchone()
     if not row:
         raise LookupError("unknown charger")
@@ -106,6 +145,8 @@ def create_charger(conn, settings: dict, areas=None):
 
 
 def update_charger(conn, cid: int, new: dict, areas):
+    if cid == ALL_ID:
+        return update_all(conn, new)
     s = _clean(get_charger(conn, cid), new, areas)
     with conn:
         conn.execute("UPDATE chargers SET settings=? WHERE id=?", (json.dumps({k: s[k] for k in SETTING_KEYS}), cid))
@@ -113,6 +154,8 @@ def update_charger(conn, cid: int, new: dict, areas):
 
 
 def delete_charger(conn, cid: int):
+    if cid == ALL_ID:
+        raise ValueError("'All chargers' can't be deleted")
     if conn.execute("SELECT COUNT(*) FROM chargers").fetchone()[0] <= 1:
         raise ValueError("can't delete the last charger")
     with conn:
@@ -311,6 +354,73 @@ def fmt(v, d=2):
 
 
 def evaluate(conn, s, r: dict, now: datetime | None = None):
+    if s.get("all"):
+        return evaluate_all(conn, r, now)
+    return _evaluate(conn, s, r, now)
+
+
+def evaluate_all(conn, r: dict, now: datetime | None = None):
+    """Run the rule for every charger and say where (and when) it's best. Best = lowest value."""
+    now = now or datetime.now(TZ)
+    cs = list(chargers(conn).values())
+    if not cs:
+        return {"available": False, "text": "Inga laddplatser."}
+    if r["metric"] == "forecast":
+        per = {c["id"]: {d: (kr, real) for d, kr, real in coming_days(conn, c, now.date())} for c in cs}
+        dates = sorted({d for v in per.values() for d in v})
+        if not dates:
+            return {"available": False, "text": "Ingen prognos ännu."}
+        lines, best_vals = [], []
+        for d in dates:
+            opts = sorted(((per[c["id"]][d][0], per[c["id"]][d][1], c) for c in cs if d in per[c["id"]]), key=lambda x: x[0])
+            kr, real, c = opts[0]
+            best_vals.append(kr)
+            others = ", ".join(f"{o[2]['name']} {'' if o[1] else '≈'}{fmt(o[0])}" for o in opts[1:])
+            lines.append(f"{emoji(kr, c)} {WEEKDAYS_SV[d.weekday()]} {d.day}/{d.month} {c['name']} {'' if real else '≈'}{fmt(kr)} kr"
+                         + (f" ({others})" if others else ""))
+        if any(not real for v in per.values() for _k, real in v.values()):
+            lines.append("≈ = prognos")
+        value = min(best_vals)
+        vars_ = {"lines": "\n".join(lines), "best": "", "kr": fmt(value)}
+    else:
+        results = []
+        for c in cs:
+            res = _evaluate(conn, c, {**r, "template": "", "condition": "always"}, now)
+            if res["available"]:
+                results.append((res["value"], c, res))
+        if not results:
+            first = _evaluate(conn, cs[0], {**r, "template": "", "condition": "always"}, now)
+            return {"available": False, "text": first["text"]}
+        results.sort(key=lambda x: x[0])
+        value, best, bres = results[0]
+        v = bres["vars"]
+        lines = []
+        for i, (val, c, res) in enumerate(results, 1):
+            w = res["vars"]
+            if r["metric"] == "window":
+                lines.append(f"{i}. {c['name']} {w['start']}–{w['end']} {w['kr']} kr")
+            elif r["metric"] == "co2":
+                lines.append(f"{i}. {c['name']} {w['g']} g ({c['area']})")
+            else:
+                at = f" kl {w['time']}" if r["metric"] in ("min", "max") else ""
+                lines.append(f"{i}. {w['emoji']} {c['name']}{at} {w['kr']} kr")
+        vars_ = {**v, "best": best["name"], "lines": "\n".join(lines)}
+    met = (r["condition"] == "always" or (r["condition"] == "below" and value < r["value"])
+           or (r["condition"] == "above" and value > r["value"]))
+    vars_.setdefault("emoji", "")
+    vars_.setdefault("g", "")
+    for k in ("start", "end", "time", "day", "date", "hours", "area", "ore", "cheapest_day"):
+        vars_.setdefault(k, "")
+    vars_["charger"] = ALL_NAME
+    template = r.get("template") or ALL_TEMPLATES[r["metric"]]
+    try:
+        text = template.format(**vars_)
+    except (KeyError, IndexError, ValueError) as exc:
+        text = f"(fel i mallen: {exc}) " + ALL_TEMPLATES[r["metric"]].format(**vars_)
+    return {"available": True, "value": round(value, 4), "met": met, "text": text, "vars": vars_}
+
+
+def _evaluate(conn, s, r: dict, now: datetime | None = None):
     """Compute a rule's value and message now. Returns dict(available, value, met, text, detail)."""
     now = now or datetime.now(TZ)
     today = now.date()
@@ -388,7 +498,7 @@ def evaluate(conn, s, r: dict, now: datetime | None = None):
         text = template.format(**vars_)
     except (KeyError, IndexError, ValueError) as exc:
         text = f"(fel i mallen: {exc}) " + DEFAULT_TEMPLATES[r["metric"]].format(**vars_)
-    return {"available": True, "value": round(value, 4), "met": met, "text": text}
+    return {"available": True, "value": round(value, 4), "met": met, "text": text, "vars": vars_}
 
 
 def coming_days(conn, s, today, n=7):
@@ -461,6 +571,7 @@ def tick(conn, now: datetime | None = None):
     all_chargers = chargers(conn)
     today = now.date()
     done = []
+    all_chargers[ALL_ID] = get_all(conn)
     for r in rules(conn, enabled_only=True):
         s = all_chargers.get(r["charger_id"])
         if s is None:
@@ -487,7 +598,8 @@ def tick(conn, now: datetime | None = None):
                 tomorrow = today + timedelta(days=1)
                 if r["last_key"] == tomorrow.isoformat():
                     continue
-                if not covers_day(day_slots(conn, s, tomorrow), tomorrow):
+                areas = [c for c in all_chargers.values() if not c.get("all")] if s.get("all") else [s]
+                if not areas or not all(covers_day(day_slots(conn, c, tomorrow), tomorrow) for c in areas):
                     continue
                 res = evaluate(conn, s, r, now)
                 _set(conn, r["id"], last_key=tomorrow.isoformat())

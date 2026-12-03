@@ -116,3 +116,13 @@ def test_default_area_is_used(client, monkeypatch):
     monkeypatch.setattr(app_module, "DEFAULT_AREA", "SE4")
     assert b'state.fcZone = AREAS[params.get("fz")] ? params.get("fz") : "SE4"' in client.get("/").data
     assert b': "SE4",' in client.get("/analysis").data
+
+
+def test_all_chargers_api(client):
+    login(client)
+    d = client.get("/charging/api/chargers").get_json()
+    assert d["all"]["id"] == 0 and d["presets_all"]
+    assert client.put("/charging/api/c/0", json={"targets": ["json://x"], "area": "SE9"}, headers=H).get_json()["charger"]["targets"] == ["json://x"]
+    rid = client.post("/charging/api/c/0/rules", json={"trigger": "published", "metric": "avg"}, headers=H).get_json()["id"]
+    assert [r["id"] for r in client.get("/charging/api/c/0/rules").get_json()["rules"]] == [rid]
+    assert client.delete("/charging/api/c/0", headers=H).status_code == 400
