@@ -148,3 +148,14 @@ def test_public_charger_page(client):
     # the token can't be set through normal settings
     client.put(f"/charging/api/c/{cid}", json={"public_token": "abcdefghijklmnop"}, headers=H)
     assert anon.get("/p/abcdefghijklmnop").status_code == 404
+
+
+def test_public_widget(client):
+    login(client)
+    cid = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
+    token = client.post(f"/charging/api/c/{cid}/public", json={"enabled": True}, headers=H).get_json()["public_token"]
+    anon = client.application.test_client()
+    r = anon.get(f"/p/{token}/widget")
+    assert r.status_code == 200 and b"Imorgon" in r.data and b"/charging" not in r.data
+    client.post(f"/charging/api/c/{cid}/public", json={"enabled": False}, headers=H)
+    assert anon.get(f"/p/{token}/widget").status_code == 404

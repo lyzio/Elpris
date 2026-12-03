@@ -450,6 +450,17 @@ def public_page(token):
     return resp
 
 
+@pub.route("/<token>/widget")
+def public_widget(token):
+    s = ch.charger_by_token(bp.db(), token)
+    if not s:
+        abort(404)
+    resp = make_response(render_template("widget.html", name=s["name"]))
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
 @pub.route("/<token>/data")
 def public_data(token):
     conn = bp.db()

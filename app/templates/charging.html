@@ -310,6 +310,7 @@
             <input type="text" id="pubLink" readonly style="flex:1;min-width:220px">
             <button class="btn small" id="pubCopy">Copy</button>
             <a class="btn small" id="pubOpen" target="_blank" rel="noopener">Open</a>
+            <a class="btn small" id="pubWidget" target="_blank" rel="noopener" title="Only today's and tomorrow's average – add ?theme=light for a light background">Widget</a>
             <button class="btn small danger" id="pubNew" title="The old link stops working">New link</button>
           </div>
         </div>
@@ -558,7 +559,7 @@ function showPublic(token) {
   $("pubOn").checked = !!token;
   $("pubLinkRow").style.display = token ? "" : "none";
   const url = token ? new URL("{{ url_for('public.public_page', token='TOKEN') }}".replace("TOKEN", token), location.origin).href : "";
-  $("pubLink").value = url; $("pubOpen").href = url || "#";
+  $("pubLink").value = url; $("pubOpen").href = url || "#"; $("pubWidget").href = url ? url + "/widget" : "#";
 }
 async function setPublic(enabled, regenerate = false) {
   try {
