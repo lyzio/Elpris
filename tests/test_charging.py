@@ -102,3 +102,33 @@ def test_migration_from_single_charger(tmp_path):
     assert json.loads(settings)["area"] == "SE4"
     assert c.execute("SELECT charger_id FROM charge_rules").fetchall() == [(cid,)]
     assert not c.execute("SELECT name FROM sqlite_master WHERE name LIKE 'ladd_%'").fetchall()
+
+
+def test_session_cost_and_saving(conn):
+    from datetime import date, time as dtime
+    d = date(2026, 11, 10)
+    add_prices(conn, "SE3", d, lambda h: 10 if h < 6 else 100)          # öre/kWh spot
+    s = charger(conn, name="Home", area="SE3", vat=0, fees=[])
+    start = datetime.combine(d, dtime(1), tzinfo=TZ)
+    ch.add_session(conn, s["id"], start, start + timedelta(hours=4), 10, "night")
+    (x,), (m,) = ch.sessions(conn, s["id"])
+    assert x["cost"] == 1.0 and x["avg"] == 0.1
+    assert x["day_avg"] == 0.775 and x["saving"] == 6.75
+    assert m["month"] == "2026-11" and m["kwh"] == 10 and m["saving"] == 6.75
+
+
+def test_session_with_missing_prices_has_no_cost(conn):
+    s = charger(conn, area="SE3")
+    start = datetime(2020, 1, 1, 22, tzinfo=TZ)
+    ch.add_session(conn, s["id"], start, start + timedelta(hours=8), 20)
+    (x,), _ = ch.sessions(conn, s["id"])
+    assert x["cost"] is None and x["coverage"] == 0
+
+
+def test_co2_rule(conn, monkeypatch):
+    import mix
+    s = charger(conn, area="SE3")
+    monkeypatch.setattr(mix, "latest_consumption", lambda c, z, ts: (ts - ts % 3600 - 3600, 21.4))
+    r = ch.clean_rule({"trigger": "price", "metric": "co2", "condition": "below", "value": 25})
+    res = ch.evaluate(conn, s, r)
+    assert res["met"] and res["text"].startswith("🌱 Charger 1: 21 g CO₂/kWh")

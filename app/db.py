@@ -106,6 +106,32 @@ CREATE TABLE IF NOT EXISTS charge_rules (
     last_state INTEGER NOT NULL DEFAULT 0,   -- price rules: was the condition true last check
     created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS price_forecast (
+    area      TEXT    NOT NULL,
+    ts        INTEGER NOT NULL,              -- hour start, unix epoch
+    p10       REAL    NOT NULL,              -- SEK/MWh, 10 / 50 / 90 % quantiles
+    p50       REAL    NOT NULL,
+    p90       REAL    NOT NULL,
+    issued_at INTEGER NOT NULL,
+    PRIMARY KEY (area, ts)
+);
+CREATE TABLE IF NOT EXISTS forecast_eval (
+    area    TEXT PRIMARY KEY,
+    metrics TEXT,                            -- JSON backtest: mae, mae_naive (öre/kWh), band_hit, hours, days
+    message TEXT,
+    updated INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS charge_sessions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    charger_id INTEGER NOT NULL,
+    start_ts   INTEGER NOT NULL,
+    end_ts     INTEGER NOT NULL,
+    kwh        REAL    NOT NULL,
+    note       TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions ON charge_sessions (charger_id, start_ts);
 CREATE TABLE IF NOT EXISTS charge_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     ts         INTEGER NOT NULL,

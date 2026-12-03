@@ -11,7 +11,7 @@ points before storing:
 Two endpoints:
   * archive  (archive-api.open-meteo.com): reanalysis history back BACKFILL_DAYS.
     The newest ~5 days come back empty until published, so they're skipped.
-  * forecast (api.open-meteo.com): the past 7 days plus the next 3.
+  * forecast (api.open-meteo.com): the past 7 days plus the next 9 (used by the price forecast).
 The web app prefers archive values over forecast values when it has both.
 
 Override points with e.g.  WEATHER_POINTS_SE3="58.40,13.00;59.33,18.07"
@@ -166,7 +166,7 @@ def fetch_forecast(conn):
         if not points(area):
             continue
         try:
-            hourly, daily = request(FORECAST_URL, area, {"past_days": 7, "forecast_days": 3})
+            hourly, daily = request(FORECAST_URL, area, {"past_days": 7, "forecast_days": 9})
             store(conn, area, "forecast", hourly, daily)
             log.info("forecast %s: %d hours, %d days (%d points)", area, len(hourly), len(daily), len(points(area)))
         except (requests.RequestException, ValueError, KeyError, TypeError) as exc:

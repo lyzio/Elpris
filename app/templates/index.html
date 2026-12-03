@@ -73,6 +73,14 @@
     color: #444; font-weight: 500; padding: 20px;
   }
   .empty.show { display: grid; }
+  .mixsec { margin-top: 26px; }
+  .mixhead { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  .fcdays { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .fcday { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .fcday .d { color: var(--muted); font-size: 12px; }
+  .fcday .v { font: 500 18px "IBM Plex Mono", monospace; color: #fff; }
+  .fcday .r { color: var(--muted); font-size: 12px; }
+  .mixnote { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
   footer { color: var(--muted); font-size: 13px; margin-top: 14px; }
 
   @media (max-width: 640px) {
@@ -126,6 +134,45 @@
     </div>
   </div>
 
+  <section class="mixsec">
+    <div class="mixhead">
+      <h2 style="margin:0">Forecast</h2>
+      <div class="seg" id="fcZones">{% for a in areas %}<button data-z="{{ a }}">{{ a }}</button>{% endfor %}</div>
+      <span class="range" id="fcInfo"></span>
+    </div>
+    <div class="fcdays" id="fcDays"></div>
+    <div class="chart-card">
+      <div class="chart-wrap" style="height:300px">
+        <canvas id="fcChart"></canvas>
+        <div class="empty" id="fcEmpty"></div>
+      </div>
+    </div>
+    <p class="mixnote" id="fcEval"></p>
+  </section>
+
+  <section class="mixsec">
+    <div class="mixhead">
+      <h2 style="margin:0">Production</h2>
+      <div class="seg" id="mixZones">
+        <button data-z="SE">Sweden</button><button data-z="SE1">SE1</button><button data-z="SE2">SE2</button><button data-z="SE3">SE3</button><button data-z="SE4">SE4</button>
+      </div>
+      <div class="seg" id="mixCo2">
+        <button data-c="consumption" title="Including imports at the exporting zone's intensity">CO₂ used</button>
+        <button data-c="production" title="Only this zone's own power plants">CO₂ produced</button>
+        <button data-c="">No CO₂</button>
+      </div>
+      <span class="range" id="mixInfo"></span>
+    </div>
+    <div class="chart-card">
+      <div class="chart-wrap" style="height:340px">
+        <canvas id="mixChart"></canvas>
+        <div class="empty" id="mixEmpty">No generation data for this period yet – it comes from the ENTSO-E retriever.</div>
+      </div>
+    </div>
+    <p class="mixnote">Average MW per hour, day, week or month from ENTSO-E (actual generation, published about an hour late).
+      CO₂ in g/kWh, lifecycle emissions per production type (IPCC). "CO₂ used" also counts imports.</p>
+  </section>
+
   <footer id="status">&nbsp;</footer>
   <p class="src"><a href="https://github.com/lyzio/Elpris">Elpris</a> · open source under AGPL-3.0 · data: Nord Pool, ENTSO-E, Open-Meteo, ECB</p>
 </main>
@@ -174,6 +221,9 @@ function syncUrl() {
   if (state.wind) p.set("wind", "1");
   if (state.sun) p.set("sun", "1");
   if (state.nb) p.set("nb", "1");
+  if (state.mixZone && state.mixZone !== "SE") p.set("mz", state.mixZone);
+  if (state.fcZone) p.set("fz", state.fcZone);
+  if (state.mixCo2 !== undefined && state.mixCo2 !== "consumption") p.set("co2", state.mixCo2);
   history.replaceState(null, "", "?" + p);
 }
 
@@ -451,6 +501,7 @@ async function load() {
     const r = await fetch(`api/prices?view=${view}&date=${state.date}`);
     if (!r.ok) throw new Error(r.status);
     render(await r.json());
+    loadMix();
   } catch (err) {
     document.getElementById("empty").textContent = "Could not load prices (" + err.message + ").";
     document.getElementById("empty").classList.add("show");
@@ -479,7 +530,101 @@ document.getElementById("sun").onchange = e => { state.sun = e.target.checked; s
 document.getElementById("wind").onchange = e => { state.wind = e.target.checked; syncControls(); if (current) render(current); syncUrl(); };
 document.getElementById("band").onchange = e => { state.band = e.target.checked; if (current) render(current); syncUrl(); };
 
+let mixChart = null;
+state.mixZone = params.get("mz") || "SE";
+state.mixCo2 = params.get("co2") ?? "consumption";
+async function loadMix() {
+  document.querySelectorAll("#mixZones button").forEach(b => b.classList.toggle("active", b.dataset.z === state.mixZone));
+  document.querySelectorAll("#mixCo2 button").forEach(b => b.classList.toggle("active", b.dataset.c === state.mixCo2));
+  const view = state.view === "hourly" ? "hourly" : state.view;
+  let d;
+  try {
+    const r = await fetch(`api/mix?view=${view}&date=${state.date}&zone=${state.mixZone}`);
+    if (!r.ok) throw new Error(r.status);
+    d = await r.json();
+  } catch (e) { document.getElementById("mixEmpty").classList.add("show"); return; }
+  const has = d.groups.length > 0;
+  document.getElementById("mixEmpty").classList.toggle("show", !has);
+  const ci = state.mixCo2 ? d[state.mixCo2] : null;
+  const ciVals = (ci || []).filter(v => v != null);
+  document.getElementById("mixInfo").textContent = ciVals.length
+    ? `average ${Math.round(ciVals.reduce((a, b) => a + b, 0) / ciVals.length)} g CO₂/kWh ${state.mixCo2 === "consumption" ? "used" : "produced"}` : "";
+  if (mixChart) mixChart.destroy();
+  const ds = d.groups.map(g => ({ type: "bar", label: g.label, data: g.mw, backgroundColor: g.color, borderWidth: 0, stack: "mix", yAxisID: "y" }));
+  if (ci) ds.push({ type: "line", label: "g CO₂/kWh", data: ci, yAxisID: "y2", borderColor: "#1E272E", backgroundColor: "#1E272E",
+                    borderWidth: 2.5, pointRadius: d.labels.length > 40 ? 0 : 2.5, tension: .25, spanGaps: false, order: -1 });
+  mixChart = new Chart(document.getElementById("mixChart"), {
+    data: { labels: d.labels, datasets: ds },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { position: "bottom", labels: { color: "#2b2b2b", boxWidth: 12, padding: 10 } },
+        tooltip: { callbacks: { label: it => it.dataset.yAxisID === "y2" ? ` ${Math.round(it.parsed.y)} g CO₂/kWh`
+          : ` ${it.dataset.label}: ${Math.round(it.parsed.y).toLocaleString("sv-SE")} MW` } },
+      },
+      scales: {
+        x: { stacked: true, ticks: { color: "#2b2b2b", autoSkip: true, maxTicksLimit: 31, maxRotation: 0 }, grid: { display: false } },
+        y: { stacked: true, title: { display: true, text: "MW", color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
+        y2: { display: !!ci, position: "right", beginAtZero: true, title: { display: true, text: "g CO₂/kWh", color: "#2b2b2b" },
+              ticks: { color: "#2b2b2b" }, grid: { drawOnChartArea: false } },
+      },
+    },
+  });
+}
+const mixUrl = () => syncUrl();
+
+let fcChart = null;
+state.fcZone = params.get("fz") || Object.keys(AREAS).includes("SE3") && "SE3" || Object.keys(AREAS)[0];
+async function loadForecast() {
+  document.querySelectorAll("#fcZones button").forEach(b => b.classList.toggle("active", b.dataset.z === state.fcZone));
+  const d = await (await fetch("api/forecast?zone=" + state.fcZone)).json();
+  const empty = document.getElementById("fcEmpty");
+  const wd = s => new Date(s + "T12:00:00").toLocaleDateString("sv-SE", { weekday: "short", day: "numeric", month: "numeric" });
+  document.getElementById("fcDays").innerHTML = d.days.map(x => `<div class="fcday"><div class="d">${wd(x.date)}</div>
+    <div class="v">${Math.round(x.p50)}</div><div class="r">${Math.round(x.p10)}–${Math.round(x.p90)} ${UNIT}</div></div>`).join("");
+  const e = d.eval;
+  document.getElementById("fcEval").innerHTML = e
+    ? `Over the last ${e.days} days the forecast was off by <b>${fmt(e.mae)}</b> ${UNIT} on average, against ${fmt(e.mae_naive)} for simply repeating last week.
+       The actual price was inside the shaded band ${Math.round(e.band_hit * 100)} % of the time (it aims for 80 %).
+       Day-ahead prices for tomorrow are real; the days after are estimates from weather forecasts, planned outages and history.`
+    : (d.message || "");
+  document.getElementById("fcInfo").textContent = d.issued_at ? "updated " + new Date(d.issued_at * 1000).toLocaleString("sv-SE", { timeZone: TZ, hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) : "";
+  if (fcChart) fcChart.destroy();
+  empty.textContent = d.forecast.length ? "" : (d.message || "No forecast yet.");
+  empty.classList.toggle("show", !d.forecast.length);
+  const labels = [...d.known.map(x => x.label), ...d.forecast.map(x => x.label)];
+  const pad = n => Array(n).fill(null);
+  const nk = d.known.length, nf = d.forecast.length;
+  const last = nk ? [d.known[nk - 1].v] : [];
+  fcChart = new Chart(document.getElementById("fcChart"), {
+    type: "line",
+    data: { labels, datasets: [
+      { label: "low", data: [...pad(nk), ...d.forecast.map(x => x.p10)], borderWidth: 0, pointRadius: 0, fill: false },
+      { label: "high", data: [...pad(nk), ...d.forecast.map(x => x.p90)], borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: "rgba(245,59,87,.18)" },
+      { label: "Forecast", data: [...pad(nk - 1), ...last, ...d.forecast.map(x => x.p50)], borderColor: "#F53B57", borderDash: [6, 4], borderWidth: 2.5, pointRadius: 0, tension: .25 },
+      { label: "Day-ahead price", data: [...d.known.map(x => x.v), ...pad(nf)], borderColor: "#1E272E", borderWidth: 2.5, pointRadius: 0, tension: .25 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 200 }, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#2b2b2b", boxWidth: 12, filter: it => !["low", "high"].includes(it.text) } },
+        tooltip: { filter: it => it.dataset.label !== "low", callbacks: { label: it => {
+          if (it.dataset.label === "high") { const f = d.forecast[it.dataIndex - nk]; return f ? ` range ${fmt(f.p10)}–${fmt(f.p90)}` : null; }
+          return ` ${it.dataset.label}: ${fmt(it.parsed.y)} ${UNIT}`; } } } },
+      scales: {
+        x: { ticks: { color: "#2b2b2b", maxTicksLimit: 16, maxRotation: 0, callback: (v, i) => labels[i]?.endsWith("00:00") || i === 0 ? labels[i].split(" ")[0] : labels[i]?.endsWith("12:00") ? "12" : "" },
+             grid: { color: c => labels[c.index]?.endsWith("00:00") ? "rgba(0,0,0,.18)" : "transparent" } },
+        y: { title: { display: true, text: UNIT, color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
+      },
+    },
+  });
+}
+document.querySelectorAll("#fcZones button").forEach(b => b.onclick = () => { state.fcZone = b.dataset.z; syncUrl(); loadForecast(); });
+document.querySelectorAll("#mixZones button").forEach(b => b.onclick = () => { state.mixZone = b.dataset.z; mixUrl(); loadMix(); });
+document.querySelectorAll("#mixCo2 button").forEach(b => b.onclick = () => { state.mixCo2 = b.dataset.c; mixUrl(); loadMix(); });
+
 load();
+loadForecast();
 loadStatus();
 setInterval(loadStatus, 5 * 60 * 1000);
 </script>

@@ -89,6 +89,20 @@
   td.ok { color: var(--t-green); } td.fail { color: var(--t-red); }
   .fees td { padding: 4px 4px; }
   .fees input[type=text], .fees input[type=number] { padding: 5px 7px; }
+  .logform { display: grid; grid-template-columns: 150px 110px 110px 110px 1fr auto; gap: 10px; align-items: end; }
+  .months { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 14px 0; }
+  .month { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+  .month .m { color: var(--muted); font-size: 13px; }
+  .month .c { font: 500 20px "IBM Plex Mono", monospace; color: #fff; }
+  .month .s { font-size: 13px; color: var(--muted); }
+  .month .s b { color: var(--t-green); font-weight: 500; }
+  table.sessions td.num { font-family: "IBM Plex Mono", monospace; text-align: right; white-space: nowrap; }
+  table.sessions th.num { text-align: right; }
+  .fcdays { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .fcday { background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--lc); border-radius: 10px; padding: 10px 12px; }
+  .fcday .d { color: var(--muted); font-size: 13px; }
+  .fcday .v { font: 500 22px "IBM Plex Mono", monospace; color: var(--tc); }
+  .fcday .r { color: var(--muted); font-size: 12px; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #fff; color: #1E272E; padding: 9px 14px; border-radius: 8px; font-weight: 500;
            box-shadow: 0 6px 20px rgba(0,0,0,.35); display: none; z-index: 20; max-width: calc(100% - 32px); }
   .toast.err { background: #ffd9d6; }
@@ -98,6 +112,8 @@
     .stats { grid-template-columns: 1fr 1fr; }
     .grid2 { grid-template-columns: 1fr; }
     .editor .grid { grid-template-columns: 1fr 1fr; }
+    .logform { grid-template-columns: 1fr 1fr; }
+    .logform .lnote { grid-column: 1 / -1; }
     nav { margin-left: 0; width: 100%; }
     .rule { flex-wrap: wrap; }
     .rule .acts { width: 100%; justify-content: flex-start; }
@@ -133,6 +149,12 @@
   </section>
 
   <section>
+    <h2>Coming days (forecast)</h2>
+    <div class="fcdays" id="fcDays"></div>
+    <p class="muted" id="fcNote" style="margin-top:6px"></p>
+  </section>
+
+  <section>
     <h2>History</h2>
     <div class="row">
       <div class="seg" id="histSeg">
@@ -142,6 +164,25 @@
       <span class="muted" id="histInfo"></span>
     </div>
     <div class="card"><div class="chart" style="height:280px"><canvas id="histChart"></canvas></div></div>
+  </section>
+
+  <section>
+    <h2>Charging log</h2>
+    <div class="panel">
+      <div class="logform">
+        <label class="f">Date<input type="date" id="lDate"></label>
+        <label class="f">From<input type="time" id="lStart" value="22:00"></label>
+        <label class="f">To<input type="time" id="lEnd" value="06:00"></label>
+        <label class="f">kWh<input type="number" id="lKwh" min="0.01" step="0.1" placeholder="e.g. 32.5"></label>
+        <label class="f lnote">Note<input type="text" id="lNote" maxlength="200" placeholder="optional"></label>
+        <button class="btn primary" id="lAdd">Add</button>
+      </div>
+      <div class="hint">If "To" is earlier than "From", the session ended the next day. The kWh are spread evenly over the time and priced
+        with each quarter's total price using this charger's current fees. "Saved" compares with paying that day's average price.</div>
+      <div class="months" id="months"></div>
+      <div style="overflow-x:auto"><table class="sessions" id="sessions"><tbody></tbody></table></div>
+      <div class="row" style="margin:10px 0 0"><a class="btn small" id="csv" href="#">Download CSV</a></div>
+    </div>
   </section>
 
   <section>
@@ -176,7 +217,7 @@
             <select id="eTrigger">
               <option value="time">At a set time</option>
               <option value="published">When tomorrow's prices are published</option>
-              <option value="price">When the current price crosses a limit</option>
+              <option value="price">When the price or CO₂ right now crosses a limit</option>
             </select>
           </label>
           <label class="f" data-show="time">Time<input type="time" id="eTime" value="07:00"></label>
@@ -188,6 +229,7 @@
               <option value="max">Highest price</option>
               <option value="current">Price right now</option>
               <option value="window">Cheapest charging window</option>
+              <option value="co2">CO₂ right now (g/kWh)</option>
             </select>
           </label>
           <label class="f" data-show="day">For
@@ -202,7 +244,7 @@
               <option value="above">Only if above</option>
             </select>
           </label>
-          <label class="f" data-show="value">Limit, kr/kWh<input type="number" id="eValue" step="0.05" value="2.5"></label>
+          <label class="f" data-show="value"><span id="eValueLabel">Limit, kr/kWh</span><input type="number" id="eValue" step="0.05" value="2.5"></label>
           <label class="f full">Message <span id="eTplHint" class="hint" style="margin:0"></span>
             <input type="text" id="eTemplate" placeholder="">
           </label>
@@ -215,7 +257,7 @@
       </div>
       <div class="hint" style="margin-top:10px">
         Message placeholders: <code>{emoji}</code> <code>{kr}</code> <code>{ore}</code> <code>{day}</code> <code>{date}</code>
-        <code>{time}</code> <code>{start}</code> <code>{end}</code> <code>{hours}</code> <code>{area}</code> <code>{charger}</code>.
+        <code>{time}</code> <code>{start}</code> <code>{end}</code> <code>{hours}</code> <code>{area}</code> <code>{charger}</code> <code>{g}</code> (CO₂).
         "Test" sends the message now, whatever the condition. Timed rules that can't run within 2 hours (server down) are skipped, not sent late.
       </div>
     </div>
@@ -407,7 +449,50 @@ async function addCharger() {
   await switchCharger(d.id); toast(`Charger "${name}" added`);
 }
 const loadSettings = loadChargers;
-function loadAll() { loadOverview(); loadHistory(); loadRules(); loadLog(); }
+function loadAll() { loadOverview(); loadHistory(); loadRules(); loadLog(); loadSessions(); loadForecast(); }
+
+async function loadForecast() {
+  const d = await api(C("/forecast"));
+  const wd = s => new Date(s + "T12:00:00").toLocaleDateString("sv-SE", { weekday: "long", day: "numeric", month: "numeric" });
+  $("fcDays").innerHTML = d.days.length ? d.days.map(x => `<div class="fcday" style="--lc:${LEVEL[x.level]};--tc:${TLEVEL[x.level]}">
+      <div class="d">${wd(x.date)}</div><div class="v">${fmt(x.p50)} <small style="font-size:12px;color:var(--muted)">kr</small></div>
+      <div class="r">likely ${fmt(x.p10)}–${fmt(x.p90)} kr/kWh</div></div>`).join("")
+    : `<div class="muted">${esc(d.message || "No forecast yet.")}</div>`;
+  $("fcNote").textContent = d.eval
+    ? `Estimated day averages incl. this charger's fees. Over the last ${d.eval.days} days the spot forecast was off by ${fmt(d.eval.mae, 1)} öre/kWh on average (repeating last week: ${fmt(d.eval.mae_naive, 1)}).`
+    : "";
+}
+
+const kr = v => v == null ? "–" : fmt(v, 2) + " kr";
+async function loadSessions() {
+  if (!$("lDate").value) $("lDate").value = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date());
+  $("csv").href = "{{ url_for('charging.page') }}" + C("/sessions.csv");
+  const d = await api(C("/sessions?days=0"));
+  $("months").innerHTML = d.months.slice(0, 12).map(m => `<div class="month">
+      <div class="m">${m.month} · ${m.sessions} session${m.sessions === 1 ? "" : "s"} · ${fmt(m.kwh, 1)} kWh</div>
+      <div class="c">${kr(m.cost)}</div>
+      <div class="s">${m.avg != null ? fmt(m.avg) + " kr/kWh" : ""}${m.saving ? ` · saved <b>${kr(m.saving)}</b>` : ""}${m.co2_kg ? ` · ${fmt(m.co2_kg, 1)} kg CO₂` : ""}</div>
+    </div>`).join("");
+  $("sessions").querySelector("tbody").innerHTML = !d.sessions.length ? `<tr><td class="muted">No sessions logged yet.</td></tr>` :
+    `<tr><th>Date</th><th>Time</th><th class="num">kWh</th><th class="num">Cost</th><th class="num">kr/kWh</th><th class="num">Day avg</th><th class="num">Saved</th><th class="num">CO₂</th><th>Note</th><th></th></tr>` +
+    d.sessions.map(x => `<tr><td>${x.date}</td><td>${x.from}–${x.to}</td><td class="num">${fmt(x.kwh, 1)}</td>
+      <td class="num">${x.cost == null ? `<span title="Prices missing for part of the session">–</span>` : kr(x.cost)}</td>
+      <td class="num">${x.avg == null ? "–" : fmt(x.avg)}</td><td class="num">${x.day_avg == null ? "–" : fmt(x.day_avg)}</td>
+      <td class="num" style="color:${(x.saving || 0) >= 0 ? "var(--t-green)" : "var(--t-red)"}">${x.saving == null ? "–" : kr(x.saving)}</td>
+      <td class="num">${x.co2_kg == null ? "–" : fmt(x.co2_kg, 1) + " kg"}</td><td>${esc(x.note)}</td>
+      <td><button class="btn small danger" data-del="${x.id}" title="Delete">✕</button></td></tr>`).join("");
+  $("sessions").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("Delete this session?")) return;
+    await api(C(`/sessions/${b.dataset.del}`), { method: "DELETE" }); loadSessions();
+  });
+}
+$("lAdd").onclick = async () => {
+  try {
+    await api(C("/sessions"), { method: "POST", body: { date: $("lDate").value, start: $("lStart").value, end: $("lEnd").value,
+                                                        kwh: $("lKwh").value, note: $("lNote").value } });
+    $("lKwh").value = ""; $("lNote").value = ""; toast("Session added"); loadSessions();
+  } catch (e) { toast("Could not add: " + e.message, true); }
+};
 
 $("addFee").onclick = () => feeRow();
 $("saveSettings").onclick = async () => {
@@ -471,15 +556,20 @@ function editorRule() {
 }
 function syncEditor() {
   const tr = $("eTrigger").value;
-  if (tr === "price") $("eMetric").value = "current";
+  [...$("eMetric").options].forEach(o => o.disabled = tr === "price" && !["current", "co2"].includes(o.value));
+  if (tr === "price" && !["current", "co2"].includes($("eMetric").value)) $("eMetric").value = "current";
   if (tr === "published") $("eDay").value = "tomorrow";
   const m = $("eMetric").value;
   const show = {
-    time: tr === "time", metric: tr !== "price", day: tr === "time" && m !== "current",
+    time: tr === "time", metric: tr !== "published" || true, day: tr === "time" && !["current", "co2"].includes(m),
     window: m === "window", value: $("eCond").value !== "always",
   };
   document.querySelectorAll("#editor [data-show]").forEach(el => el.style.display = show[el.dataset.show] ? "" : "none");
   $("eTemplate").placeholder = templates[m] || "";
+  $("eValueLabel").textContent = m === "co2" ? "Limit, g CO₂/kWh" : "Limit, kr/kWh";
+  if (m === "co2" && +$("eValue").value < 5) $("eValue").value = 30;
+  if (m !== "co2" && +$("eValue").value >= 5) $("eValue").value = 1.5;
+  $("eValue").step = m === "co2" ? "1" : "0.05";
   $("eTplHint").textContent = "– leave empty for the default";
   clearTimeout(syncEditor.t); syncEditor.t = setTimeout(preview, 250);
 }

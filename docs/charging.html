@@ -49,6 +49,26 @@ The colours use your thresholds in kr/kWh: green below, white between, yellow ab
 <p><b>Test</b> sends the rule's message right away, whatever the condition, marked with 🧪. Every send and failure is listed under
 <b>Recent sends</b>. If the server was down when a timed rule was due, it's skipped rather than sent hours late.</p>
 
+<h2>CO₂ rules</h2>
+<p>With the trigger <b>when the price or CO₂ right now crosses a limit</b> you can pick <b>CO₂ right now</b> instead of the price, e.g. "send when CO₂ drops
+below 25 g/kWh". It uses the zone's carbon intensity including imports for the latest hour ENTSO-E has published, usually the previous hour.
+Use <code>{g}</code> in your own message for the value.</p>
+
+<h2>Coming days</h2>
+<p>Below today and tomorrow, the charging page shows the <a href="analysis.html#forecast">forecast</a> for the next six days as day averages, converted
+to your total price with the charger's fees and VAT. Handy for deciding whether to charge tonight or wait for the weekend.</p>
+
+<h2>Charging log</h2>
+<figure><img src="img/charging_log.png" alt="Charging log with monthly totals and a list of sessions"><figcaption>Monthly totals and every session with its cost, saving and CO₂.</figcaption></figure>
+<p>Log a session with the date, start and end time and the kWh from your charger or car. If the end is earlier than the start, the session ran past midnight.
+Elpris spreads the kWh evenly over the time and prices each part with that quarter's total price, so it knows what the session cost.</p>
+<ul>
+  <li><b>Saved</b> – compared with paying that day's average total price for the same kWh. That's what smart timing earned you.</li>
+  <li><b>CO₂</b> – the kWh times the zone's carbon intensity (including imports) for those hours.</li>
+  <li>Costs use the charger's <i>current</i> fees, so if you change your grid tariff, old sessions are re-priced too.</li>
+  <li>Sessions where prices are missing show "–". <b>Download CSV</b> exports everything.</li>
+</ul>
+
 <h2>The PIN</h2>
 <ul>
   <li>Set with <code>CHARGING_PIN</code> in <code>.env</code>. Changing it logs out every device.</li>

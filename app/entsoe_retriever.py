@@ -47,6 +47,8 @@ PRICE_ZONES = [z.strip() for z in os.environ.get("ENTSOE_PRICE_ZONES", "SE1,SE2,
 FLOW_PAIRS = [tuple(p.split("-")) for p in os.environ.get(
     "ENTSOE_FLOW_PAIRS",
     "SE4-DE_LU,SE4-PL,SE4-LT,SE4-DK2,SE3-SE4,SE2-SE3,SE1-SE2,SE3-DK1,SE3-FI,SE1-FI,SE3-NO1,SE2-NO3,SE2-NO4,SE1-NO4").split(",") if p.strip()]
+GEN_ZONES = [z.strip() for z in os.environ.get(
+    "ENTSOE_GEN_ZONES", "SE1,SE2,SE3,SE4,NO1,NO2,NO3,NO4,NO5,FI,DK1,DK2,DE_LU,PL,LT").split(",") if z.strip()]
 OUTAGE_ZONES = [z.strip() for z in os.environ.get("ENTSOE_OUTAGE_ZONES", "SE3").split(",") if z.strip()]
 
 log = logging.getLogger("entsoe")
@@ -64,10 +66,11 @@ def build_datasets():
             ds[f"flow:{src}>{dst}"] = dict(kind="flow", zone=f"{src}>{dst}", chunk=90, every=3600, ahead=0,
                                            params={"documentType": "A11", "out_Domain": entsoe.ZONES[src],
                                                    "in_Domain": entsoe.ZONES[dst]})
+    for z in GEN_ZONES:                                   # neighbours too: needed for import-adjusted CO2
+        ds[f"gen:{z}"] = dict(kind="gen", zone=z, chunk=30, every=3600, ahead=0,
+                              params={"documentType": "A75", "processType": "A16", "in_Domain": entsoe.ZONES[z]})
     for z in SE_ZONES:
         eic = entsoe.ZONES[z]
-        ds[f"gen:{z}"] = dict(kind="gen", zone=z, chunk=30, every=3600, ahead=0,
-                              params={"documentType": "A75", "processType": "A16", "in_Domain": eic})
         ds[f"load:{z}"] = dict(kind="load", zone=z, chunk=90, every=3600, ahead=0,
                                params={"documentType": "A65", "processType": "A16", "outBiddingZone_Domain": eic})
     for c, eic in entsoe.COUNTRIES.items():

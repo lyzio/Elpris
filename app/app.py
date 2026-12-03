@@ -10,6 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import analysis
 import charging_web
 import mapdata
+import mix
 import market
 from db import connect
 
@@ -331,6 +332,67 @@ def api_analysis():
     except ValueError:
         abort(400, "bad days")
     return jsonify(analysis.compute(db(), area, max(days, 0)))
+
+
+@app.route("/api/mix")
+def api_mix():
+    """Generation mix and CO2 intensity for the same buckets as /api/prices. zone=SE (all of Sweden) or SE1..SE4."""
+    view = request.args.get("view", "hourly")
+    if view not in VIEWS:
+        abort(400, "unknown view")
+    zone = request.args.get("zone", "SE")
+    zones = [a for a in AREAS if a.startswith("SE")] if zone == "SE" else [zone]
+    if not zones or any(z not in AREAS for z in zones):
+        abort(400, "unknown zone")
+    try:
+        anchor = date.fromisoformat(request.args.get("date") or datetime.now(TZ).date().isoformat())
+    except ValueError:
+        abort(400, "bad date")
+    if view == "quarter":
+        view = "hourly"                                  # generation is hourly
+    start, end, keys, key_fn = layout(view, anchor)
+    data = mix.bucket_mix(db(), zones, int(start.timestamp()), int(end.timestamp()), keys, key_fn)
+    return jsonify(zone=zone, view=view, labels=[l for _k, l in keys], **data)
+
+
+def forecast_payload(conn, zone, convert=None):
+    """Known prices for today/tomorrow + the stored forecast after that. convert: SEK/MWh -> display unit."""
+    import json
+    convert = convert or (lambda v: round(v / 10, 1))
+    today = datetime.now(TZ).date()
+    start = datetime.combine(today, datetime.min.time(), tzinfo=TZ)
+    rows = conn.execute("SELECT start_ts, end_ts - start_ts, price FROM prices WHERE area=? AND start_ts >= ?",
+                        (zone, int(start.timestamp()))).fetchall()
+    known = sorted(market.hourly(rows).items())
+    fc = conn.execute("SELECT ts, p10, p50, p90, issued_at FROM price_forecast WHERE area=? AND ts > ? ORDER BY ts",
+                      (zone, known[-1][0] if known else 0)).fetchall()
+    ev = conn.execute("SELECT metrics, message, updated FROM forecast_eval WHERE area=?", (zone,)).fetchone()
+    days = {}
+    for ts, lo, mid, hi, _i in fc:
+        d = datetime.fromtimestamp(ts, TZ).date().isoformat()
+        b = days.setdefault(d, [[], [], []])
+        b[0].append(lo)
+        b[1].append(mid)
+        b[2].append(hi)
+    label = lambda ts: datetime.fromtimestamp(ts, TZ).strftime("%a %H:%M")
+    return {
+        "zone": zone,
+        "known": [{"ts": ts, "label": label(ts), "v": convert(v)} for ts, v in known],
+        "forecast": [{"ts": ts, "label": label(ts), "p10": convert(lo), "p50": convert(mid), "p90": convert(hi)} for ts, lo, mid, hi, _ in fc],
+        "days": [{"date": d, "p10": convert(sum(b[0]) / len(b[0])), "p50": convert(sum(b[1]) / len(b[1])),
+                  "p90": convert(sum(b[2]) / len(b[2])), "hours": len(b[1])} for d, b in sorted(days.items())],
+        "issued_at": fc[0][4] if fc else None,
+        "eval": json.loads(ev[0]) if ev and ev[0] else None,
+        "message": ev[1] if ev else "The forecast service hasn't run yet.",
+    }
+
+
+@app.route("/api/forecast")
+def api_forecast():
+    zone = request.args.get("zone", AREAS[0])
+    if zone not in AREAS:
+        abort(400, "unknown zone")
+    return jsonify({**forecast_payload(db(), zone), "unit": UNIT})
 
 
 @app.route("/map")

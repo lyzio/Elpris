@@ -78,3 +78,29 @@ def test_map_endpoints(client, monkeypatch):
     mapdata._cache.clear()
     st = client.get("/api/map/smhi?kind=wind").get_json()["stations"]
     assert st == [{"key": "1", "name": "A", "lat": 59.3, "lon": 18.0, "value": 4.5, "time": 1796000000, "quality": "G", "dir": 4.5}]
+
+
+def test_sessions_api(client):
+    login(client)
+    cid = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
+    r = client.post(f"/charging/api/c/{cid}/sessions", json={"date": "2026-11-10", "start": "22:00", "end": "06:00", "kwh": 30}, headers=H)
+    sid = r.get_json()["id"]
+    (x,) = client.get(f"/charging/api/c/{cid}/sessions?days=0").get_json()["sessions"]
+    assert x["end"] - x["start"] == 8 * 3600 and x["from"] == "22:00"
+    assert client.post(f"/charging/api/c/{cid}/sessions", json={"date": "2026-11-10", "start": "x"}, headers=H).status_code == 400
+    assert client.get(f"/charging/api/c/{cid}/sessions.csv").data.startswith(b"start;end;kwh")
+    assert client.delete(f"/charging/api/c/{cid}/sessions/{sid}", headers=H).status_code == 200
+
+
+def test_mix_api(client):
+    d = client.get("/api/mix?view=daily&zone=SE").get_json()
+    assert d["groups"] == [] and len(d["labels"]) == 30
+    assert client.get("/api/mix?view=daily&zone=XX").status_code == 400
+
+
+def test_forecast_api_without_data(client):
+    d = client.get("/api/forecast?zone=SE3").get_json()
+    assert d["forecast"] == [] and d["unit"] and d["message"]
+    login(client)
+    cid = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
+    assert client.get(f"/charging/api/c/{cid}/forecast").status_code == 200

@@ -40,18 +40,22 @@ Check each source's terms before using the data for anything beyond personal use
   <li>Neighbouring zones are converted the same way for the charts.</li>
   <li>Open-Meteo's archive replaces its forecast for past hours as soon as it's published (a few days later).</li>
   <li>Outage reports are kept at their latest revision; cancelled or withdrawn reports are removed.</li>
+  <li>Generation is fetched for Sweden and its neighbours, so imported electricity can be given the exporting zone's carbon intensity.</li>
+  <li>The forecast trains on observed weather and predicts with Open-Meteo's 9-day forecast.</li>
 </ul>
 
 <h2>Database</h2>
 <p>One SQLite file, <code>data/elpris.db</code>, in WAL mode so the containers can read and write at the same time.
 Main tables: <code>prices</code>, <code>entsoe_series</code>, <code>outages</code>, <code>fx</code>, <code>weather</code>,
-<code>sun_daily</code>, and for the charging page <code>chargers</code>, <code>charge_rules</code>, <code>charge_log</code>.</p>
+<code>sun_daily</code>, <code>price_forecast</code>, <code>forecast_eval</code>, and for the charging page <code>chargers</code>, <code>charge_rules</code>, <code>charge_log</code>, <code>charge_sessions</code>.</p>
 
 <h2>API</h2>
 <table>
 <tr><th>Endpoint</th><th>Returns</th></tr>
 <tr><td><code>/api/prices?view=hourly|quarter|daily|weekly|monthly&amp;date=YYYY-MM-DD</code></td><td>Prices per zone with weather and neighbour series</td></tr>
 <tr><td><code>/api/analysis?area=SE3&amp;days=365</code></td><td>Everything on the analysis page (<code>days=0</code> = all)</td></tr>
+<tr><td><code>/api/mix?view=…&amp;date=…&amp;zone=SE|SE1…</code></td><td>Generation mix and CO₂ intensity for the same buckets as the prices</td></tr>
+<tr><td><code>/api/forecast?zone=SE3</code></td><td>Known prices, the forecast with its band, and the latest backtest</td></tr>
 <tr><td><code>/api/map/day?date=YYYY-MM-DD</code></td><td>Hour-by-hour zone prices, flows, wind output, load and nuclear offline for the map</td></tr>
 <tr><td><code>/api/map/smhi?kind=wind|temp</code></td><td>Latest SMHI station observations</td></tr>
 <tr><td><code>/api/status</code></td><td>How much data is stored and the last fetch</td></tr>

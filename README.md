@@ -15,10 +15,12 @@ it's cheap to charge.
 - **Weather** – wind at 10 m and turbine height, temperature and sunshine for a few points per zone (Open-Meteo).
 - **Market data** – neighbour prices, cross-border flows, wind output, load, hydro reservoirs and nuclear outages (ENTSO-E).
 - **Analysis** – every hour compared with its normal price, grouped by weather and market drivers.
+- **Production & CO₂** – generation mix per zone and carbon intensity per hour, including imports.
+- **Forecast** – estimated prices for the six days after tomorrow, with an uncertainty band and a backtest against "same as last week".
 - **Map** – Nordic and Baltic zones coloured by price hour by hour, cable flows as arrows, live SMHI stations.
 - **Charging page** (6-digit PIN) – any number of chargers, each with its own zone, fees, VAT, colour thresholds,
-  recipients and notification rules: daily price, tomorrow's prices, price-below-limit alerts, and the cheapest N-hour
-  window before a set time.
+  recipients and notification rules: daily price, tomorrow's prices, price- or CO₂-below-limit alerts, and the cheapest N-hour
+  window before a set time. A charging log shows what each session cost, saved and emitted.
 
 ## Quick start
 

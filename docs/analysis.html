@@ -44,6 +44,36 @@ forecast the market saw when prices were set the day before.</p>
   <li><b>Hydro reservoirs</b> – weekly filling in Sweden and Norway. Moves slowly, but sets the overall Nordic price level.</li>
 </ul>
 
+<h2 id="production">Production &amp; CO₂</h2>
+<figure><img src="img/mix.png" alt="Stacked bars of nuclear, hydro, wind and other production with a CO2 line"><figcaption>Daily production in Sweden by type, with grams of CO₂ per kWh used.</figcaption></figure>
+<p>On the main page under the price chart, for all of Sweden or one zone, following the same view and dates as the prices.
+Bars are average MW per type; the line is carbon intensity in g CO₂/kWh:</p>
+<ul>
+  <li><b>CO₂ produced</b> – the zone's own power plants, using lifecycle emission factors per production type (IPCC medians, e.g. wind 11, nuclear 12,
+    hydro 24, gas 490, coal 820 g/kWh).</li>
+  <li><b>CO₂ used</b> – what a kWh used in the zone carries: own production mixed with imports at the exporting zone's intensity. Swedish zones are traced
+    together, so SE4 inherits what SE3 actually used. Exports don't change it.</li>
+</ul>
+<p>ENTSO-E publishes actual production about an hour late, so the latest hour may be missing and there is nothing for the future.</p>
+
+<h2 id="forecast">Forecast</h2>
+<figure><img src="img/forecast.png" alt="Known prices followed by a dashed forecast line with a shaded band"><figcaption>Known day-ahead prices, then six forecast days with their 10–90 % band.</figcaption></figure>
+<p>Tomorrow's prices are published around 13:00. For the six days after that, Elpris estimates the price per hour with one model per zone
+(gradient boosting), trained on your stored history. It looks at:</p>
+<ul>
+  <li>time of day, weekday, Swedish holidays and season</li>
+  <li>wind at 100 m, temperature and sunshine for the zone and for Sweden as a whole – observed for training, Open-Meteo's forecast for the future</li>
+  <li>Swedish nuclear capacity offline (planned outages are reported months ahead)</li>
+  <li>Swedish and Norwegian hydro reservoirs</li>
+  <li>the price level of the last week</li>
+</ul>
+<p>The shaded band aims to hold the actual price 8 times out of 10; the page shows how often it really did (often a bit less – the band
+tends to be too narrow). Every day the model is also tested on the last 60 days it wasn't trained on,
+and the page shows how far off it was next to the simplest alternative, "same as last week". If it doesn't beat that, don't trust it.
+It needs at least 90 days of prices and gets better with more – with an ENTSO-E token it has three years to learn from.
+Weather forecasts get worse further out, so day 6 is much less certain than day 1. Things the model can't see – a sudden reactor stop, a cable fault,
+a cold snap the weather forecast misses – will surprise it.</p>
+
 <h2 id="map">Map</h2>
 <figure><img src="img/map.png" alt="Map of Nordic and Baltic bidding zones coloured by price, with flow arrows and SMHI wind stations"><figcaption>One hour on the map: prices per zone, net flows between zones and SMHI wind observations.</figcaption></figure>
 <p>At <code>/map</code>: pick a day and move the slider (or press ▶) to step through its hours.</p>

@@ -29,7 +29,7 @@ DEFAULT_CHARGER = {
 SETTING_KEYS = tuple(DEFAULT_CHARGER)
 
 TRIGGERS = ("time", "published", "price")
-METRICS = ("avg", "min", "max", "current", "window")
+METRICS = ("avg", "min", "max", "current", "window", "co2")
 CONDITIONS = ("always", "below", "above")
 
 DEFAULT_TEMPLATES = {
@@ -38,6 +38,7 @@ DEFAULT_TEMPLATES = {
     "max": "{emoji} {charger}: högsta pris {day} {kr} kr/kWh kl {time}",
     "current": "{emoji} {charger} just nu: {kr} kr/kWh ({time})",
     "window": "🔌 {charger}: billigaste {hours} h {day} {start}–{end}, snitt {kr} kr/kWh",
+    "co2": "🌱 {charger}: {g} g CO₂/kWh ({time})",
 }
 
 PRESETS = [
@@ -112,6 +113,7 @@ def delete_charger(conn, cid: int):
         raise ValueError("can't delete the last charger")
     with conn:
         conn.execute("DELETE FROM charge_rules WHERE charger_id=?", (cid,))
+        conn.execute("DELETE FROM charge_sessions WHERE charger_id=?", (cid,))
         conn.execute("DELETE FROM chargers WHERE id=?", (cid,))
 
 
@@ -242,7 +244,7 @@ def clean_rule(r: dict) -> dict:
     out = {
         "name": str(r.get("name") or "Rule").strip()[:80],
         "trigger": trigger,
-        "metric": "current" if trigger == "price" else metric,
+        "metric": (metric if metric in ("current", "co2") else "current") if trigger == "price" else metric,
         "condition": condition,
         "template": str(r.get("template") or "").strip()[:500],
     }
@@ -255,13 +257,13 @@ def clean_rule(r: dict) -> dict:
         out["day"] = "tomorrow"
     else:
         out["day"] = "today"
-    if out["metric"] == "current" and trigger != "price" and out["day"] == "tomorrow":
+    if out["metric"] in ("current", "co2") and out["day"] == "tomorrow":
         out["day"] = "today"
     if out["metric"] == "window":
         out["hours"] = _num(r.get("hours", 3), 0.25, 24)
         out["until"] = _hhmm(r.get("until", "07:00"))
     if condition != "always":
-        out["value"] = _num(r.get("value", 0), -100, 100)
+        out["value"] = _num(r.get("value", 0), 0, 3000) if out["metric"] == "co2" else _num(r.get("value", 0), -100, 100)
     return out
 
 
@@ -279,19 +281,21 @@ def describe(r: dict) -> str:
     elif r["trigger"] == "published":
         when = "When tomorrow's prices are published"
     else:
-        when = "When the current price"
+        when = "When CO₂ right now" if r["metric"] == "co2" else "When the current price"
     hours = f"{r.get('hours', 0):g}"
     what = {"avg": "day average", "min": "lowest price", "max": "highest price", "current": "price right now",
-            "window": f"cheapest {hours} h before {r.get('until')}"}[r["metric"]]
+            "window": f"cheapest {hours} h before {r.get('until')}", "co2": "CO₂ right now"}[r["metric"]]
+    unit = "g" if r["metric"] == "co2" else "kr"
+    val = (lambda v: f"{v:g}") if r["metric"] == "co2" else fmt
     if r["trigger"] == "price":
         side = "drops below" if r["condition"] == "below" else "rises above" if r["condition"] == "above" else "changes"
-        lim = f" {fmt(r['value'])} kr" if r["condition"] != "always" else ""
+        lim = f" {val(r['value'])} {unit}" if r["condition"] != "always" else ""
         return f"{when} {side}{lim}"
-    if r["metric"] == "current" or (r["metric"] == "window" and r["day"] == "today"):
+    if r["metric"] in ("current", "co2") or (r["metric"] == "window" and r["day"] == "today"):
         day = ""
     else:
         day = " tomorrow" if r["day"] == "tomorrow" else " today"
-    cond = "" if r["condition"] == "always" else f", only if {'below' if r['condition'] == 'below' else 'above'} {fmt(r['value'])} kr"
+    cond = "" if r["condition"] == "always" else f", only if {'below' if r['condition'] == 'below' else 'above'} {val(r['value'])} {unit}"
     return f"{when}: {what}{day}{cond}"
 
 
@@ -308,7 +312,13 @@ def evaluate(conn, s, r: dict, now: datetime | None = None):
     vars_ = {"area": s["area"], "charger": s["name"], "date": d.isoformat(), "day": day_word,
              "hours": "", "start": "", "end": "", "time": ""}
 
-    if r["metric"] == "current":
+    if r["metric"] == "co2":
+        import mix
+        latest = mix.latest_consumption(conn, s["area"], int(now.timestamp()))
+        if not latest:
+            return {"available": False, "text": "Ingen CO₂-data för de senaste timmarna."}
+        value, vars_["time"] = latest[1], f"{hhmm(latest[0])}–{hhmm(latest[0] + 3600)}"
+    elif r["metric"] == "current":
         sl = slots(conn, s, now - timedelta(hours=2), now + timedelta(hours=1))
         cur = next((x for x in sl if x[0] <= now.timestamp() < x[1]), None)
         if not cur:
@@ -346,7 +356,10 @@ def evaluate(conn, s, r: dict, now: datetime | None = None):
 
     met = (r["condition"] == "always" or (r["condition"] == "below" and value < r["value"])
            or (r["condition"] == "above" and value > r["value"]))
-    vars_.update(kr=fmt(value), ore=fmt(value * 100), emoji=emoji(value, s))
+    if r["metric"] == "co2":
+        vars_.update(g=f"{value:.0f}", kr="", ore="", emoji="🌱")
+    else:
+        vars_.update(kr=fmt(value), ore=fmt(value * 100), emoji=emoji(value, s), g="")
     template = r.get("template") or DEFAULT_TEMPLATES[r["metric"]]
     try:
         text = template.format(**vars_)
@@ -463,3 +476,90 @@ def _deliver(conn, s, r, res):
     ok, detail = send(targets(s), title(s), res["text"])
     log_send(conn, "rule", s["id"], r["id"], ok, f"{r['name']}: {res['text']}" + ("" if ok else f" — {detail}"))
     return (r["id"], ok, res["text"])
+
+
+# ---------------- charging log ----------------
+
+def add_session(conn, cid: int, start: datetime, end: datetime, kwh, note=""):
+    if end <= start:
+        raise ValueError("end must be after start")
+    if end - start > timedelta(days=3):
+        raise ValueError("a session can be at most 3 days")
+    kwh = _num(kwh, 0.01, 1000)
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO charge_sessions (charger_id, start_ts, end_ts, kwh, note, created_at) VALUES (?,?,?,?,?,?)",
+            (cid, int(start.timestamp()), int(end.timestamp()), kwh, str(note or "").strip()[:200], int(time.time())))
+    return cur.lastrowid
+
+
+def session_cost(conn, s, start_ts, end_ts, kwh, intensities=None):
+    """Spread kWh evenly over the session and price each part with that slot's total price.
+
+    Returns dict(cost, avg, day_avg, day_cost, saving, coverage, co2_kg).
+    Uses the charger's current fees and VAT.
+    """
+    dur = end_ts - start_ts
+    sl = slots(conn, s, datetime.fromtimestamp(start_ts - 3600, TZ), datetime.fromtimestamp(end_ts, TZ))
+    cost = covered = 0.0
+    for st, en, _spot, kr in sl:
+        ov = min(en, end_ts) - max(st, start_ts)
+        if ov > 0:
+            cost += kwh * ov / dur * kr
+            covered += ov
+    coverage = covered / dur if dur else 0
+    d = datetime.fromtimestamp(start_ts, TZ).date()
+    day_avg = avg(day_slots(conn, s, d))
+    out = {"coverage": round(coverage, 3), "cost": None, "avg": None, "day_avg": None if day_avg is None else round(day_avg, 3),
+           "day_cost": None, "saving": None, "co2_kg": None}
+    if coverage >= 0.95:
+        cost = cost / coverage                              # tiny gaps: scale up instead of under-counting
+        out.update(cost=round(cost, 2), avg=round(cost / kwh, 3))
+        if day_avg is not None:
+            out.update(day_cost=round(day_avg * kwh, 2), saving=round(day_avg * kwh - cost, 2))
+    if intensities:
+        g = n = 0.0
+        h = start_ts - start_ts % 3600
+        while h < end_ts:
+            ov = min(h + 3600, end_ts) - max(h, start_ts)
+            iv = intensities.get(h)
+            if iv is not None and ov > 0:
+                g += iv * ov
+                n += ov
+            h += 3600
+        if n >= 0.8 * dur:
+            out["co2_kg"] = round(g / n * kwh / 1000, 2)
+    return out
+
+
+def sessions(conn, cid: int, since_ts=0):
+    import mix
+    s = get_charger(conn, cid)
+    rows = conn.execute(
+        "SELECT id, start_ts, end_ts, kwh, note FROM charge_sessions WHERE charger_id=? AND start_ts >= ? ORDER BY start_ts DESC",
+        (cid, since_ts)).fetchall()
+    inten = {}
+    if rows:
+        lo, hi = min(r[1] for r in rows), max(r[2] for r in rows)
+        res = mix.intensity(conn, [s["area"]], lo - lo % 3600, hi + 3600).get(s["area"], {})
+        inten = {h: v["consumption"] for h, v in res.items() if v["consumption"] is not None}
+    out = []
+    for sid, st, en, kwh, note in rows:
+        out.append({"id": sid, "start": st, "end": en, "kwh": kwh, "note": note or "",
+                    **session_cost(conn, s, st, en, kwh, inten)})
+    months = {}
+    for x in out:
+        m = datetime.fromtimestamp(x["start"], TZ).strftime("%Y-%m")
+        b = months.setdefault(m, {"month": m, "sessions": 0, "kwh": 0.0, "cost": 0.0, "saving": 0.0, "co2_kg": 0.0, "priced_kwh": 0.0})
+        b["sessions"] += 1
+        b["kwh"] += x["kwh"]
+        if x["cost"] is not None:
+            b["cost"] += x["cost"]
+            b["priced_kwh"] += x["kwh"]
+            b["saving"] += x["saving"] or 0
+        b["co2_kg"] += x["co2_kg"] or 0
+    for b in months.values():
+        b["avg"] = round(b["cost"] / b["priced_kwh"], 3) if b["priced_kwh"] else None
+        for k in ("kwh", "cost", "saving", "co2_kg"):
+            b[k] = round(b[k], 2)
+    return out, sorted(months.values(), key=lambda b: b["month"], reverse=True)

@@ -340,3 +340,74 @@ def send_log(cid):
                         (cid,)).fetchall()
     return jsonify(log=[{"at": datetime.fromtimestamp(ts, ch.TZ).strftime("%Y-%m-%d %H:%M"), "rule_id": rid,
                          "kind": k, "ok": bool(ok), "message": m} for ts, rid, k, ok, m in rows])
+
+
+# ---------------- charging log ----------------
+
+@bp.route("/api/c/<int:cid>/sessions", methods=["GET", "POST"])
+@api
+def sessions_list(cid):
+    conn = bp.db()
+    ch.get_charger(conn, cid)
+    if request.method == "POST":
+        b = request.get_json(force=True)
+        try:
+            start = datetime.fromisoformat(f"{b['date']}T{b['start']}").replace(tzinfo=ch.TZ)
+            end = datetime.fromisoformat(f"{b['date']}T{b['end']}").replace(tzinfo=ch.TZ)
+        except (KeyError, ValueError):
+            raise ValueError("date, start and end are required (YYYY-MM-DD, HH:MM)")
+        if end <= start:                                   # ended after midnight
+            end += timedelta(days=1)
+        sid = ch.add_session(conn, cid, start, end, b.get("kwh"), b.get("note"))
+        return jsonify(id=sid)
+    days = max(int(request.args.get("days", "365")), 0)
+    since = int(time.time()) - days * 86400 if days else 0
+    rows, months = ch.sessions(conn, cid, since)
+    for r in rows:
+        r["date"] = datetime.fromtimestamp(r["start"], ch.TZ).strftime("%Y-%m-%d")
+        r["from"], r["to"] = ch.hhmm(r["start"]), ch.hhmm(r["end"])
+    return jsonify(sessions=rows, months=months)
+
+
+@bp.route("/api/c/<int:cid>/sessions/<int:sid>", methods=["DELETE"])
+@api
+def session_delete(cid, sid):
+    conn = bp.db()
+    with conn:
+        n = conn.execute("DELETE FROM charge_sessions WHERE id=? AND charger_id=?", (sid, cid)).rowcount
+    if not n:
+        abort(404)
+    return jsonify(ok=True)
+
+
+@bp.route("/api/c/<int:cid>/sessions.csv")
+def sessions_csv(cid):
+    if not authed():
+        abort(401)
+    import csv
+    import io
+    conn = bp.db()
+    rows, _m = ch.sessions(conn, cid)
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["start", "end", "kwh", "cost_kr", "kr_per_kwh", "day_avg_kr_per_kwh", "saving_kr", "co2_kg", "note"])
+    for r in rows:
+        w.writerow([datetime.fromtimestamp(r["start"], ch.TZ).strftime("%Y-%m-%d %H:%M"),
+                    datetime.fromtimestamp(r["end"], ch.TZ).strftime("%Y-%m-%d %H:%M"),
+                    r["kwh"], r["cost"], r["avg"], r["day_avg"], r["saving"], r["co2_kg"], r["note"]])
+    resp = make_response(buf.getvalue())
+    resp.headers["Content-Type"] = "text/csv; charset=utf-8"
+    resp.headers["Content-Disposition"] = f'attachment; filename="elpris-charger-{cid}.csv"'
+    return resp
+
+
+@bp.route("/api/c/<int:cid>/forecast")
+@api
+def charger_forecast(cid):
+    from app import forecast_payload
+    conn = bp.db()
+    s = ch.get_charger(conn, cid)
+    out = forecast_payload(conn, s["area"], convert=lambda v: round(ch.total_ore(v / 10, s) / 100, 3))
+    for d in out["days"]:
+        d["level"] = ch.level(d["p50"], s)
+    return jsonify(out)

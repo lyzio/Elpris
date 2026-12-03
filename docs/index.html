@@ -33,9 +33,12 @@ and European market data, shows how they relate, and tells you on Signal (or any
   <li><b>Market data</b> – prices in Germany, Poland, Lithuania, Denmark and Finland, cross-border flows, wind output, load,
     hydro reservoirs and nuclear outages, from the ENTSO-E Transparency Platform.</li>
   <li><b>Analysis</b> – every hour compared with its normal price, grouped by weather and market drivers.</li>
+  <li><b>Production &amp; CO₂</b> – the generation mix per zone or for all of Sweden, with carbon intensity per hour, including imports.</li>
+  <li><b>Forecast</b> – estimated prices for the six days after the last published day, with an uncertainty band and an honest error score.</li>
   <li><b>Map</b> – the Nordic and Baltic zones coloured by price hour by hour, cable flows as arrows, and live SMHI wind and temperature stations.</li>
   <li><b>Charging</b> – behind a PIN: your total price with grid fees, taxes and VAT, per charger, with notification rules
-    such as "the cheapest 4 hours before 07:00" or "when the price drops below 1 kr".</li>
+    such as "the cheapest 4 hours before 07:00", "when the price drops below 1 kr" or "when CO₂ drops below 25 g",
+    and a charging log that shows what each session cost and saved.</li>
 </ul>
 
 <h2>Quick start</h2>
@@ -52,6 +55,7 @@ See <a href="setup.html">Setup</a> for the reverse proxy and Signal.</p>
 <tr><td><code>nordpool</code></td><td>Fetches Nord Pool day-ahead prices: tomorrow from about 13:00, today, then recent history.</td></tr>
 <tr><td><code>entsoe</code></td><td>Fetches ENTSO-E data and ECB exchange rates, newest gaps first, three years back.</td></tr>
 <tr><td><code>weather</code></td><td>Fetches Open-Meteo history and forecasts.</td></tr>
+<tr><td><code>forecast</code></td><td>Trains the price forecast once a day and refreshes it with new weather forecasts every 3 hours.</td></tr>
 <tr><td><code>notify</code></td><td>Checks the charging rules every 20 seconds and sends notifications.</td></tr>
 </table>
 <p>All of them share one SQLite file in <code>./data</code>. Back up that folder and you've backed up everything.</p>

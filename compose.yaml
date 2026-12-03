@@ -51,6 +51,11 @@ services:
       ENTSOE_TOKEN: ${ENTSOE_TOKEN:-}
       ENTSOE_BACKFILL_DAYS: ${BACKFILL_DAYS:-1095}
 
+  forecast:
+    <<: *common
+    container_name: elpris-forecast
+    command: ["python", "-u", "forecast.py"]   # retrains daily after 14:00, refreshes with new weather every 3 h
+
   notify:
     <<: *common
     container_name: elpris-notify
