@@ -278,13 +278,22 @@
       <div class="panel">
         <table class="fees" id="fees"><thead><tr><th>Fee</th><th style="width:110px">öre/kWh</th><th style="width:60px">VAT</th><th style="width:30px"></th></tr></thead><tbody></tbody></table>
         <div class="row" style="margin:8px 0 0"><button class="btn small" id="addFee">+ Add fee</button></div>
-        <div class="hint">Fees with VAT are added to the spot price before VAT; the rest are added after.</div>
+        <div class="hint">Fees with VAT are added to the energy price before VAT; the rest are added after.
+          The energy price follows the price model: each quarter's spot price, the day's average spot price, or your fixed price.</div>
       </div>
       <div class="panel">
         <div class="grid2" style="gap:10px">
           <label class="f" style="grid-column:1/-1">Charger name<input type="text" id="sName" maxlength="40"></label>
           <label class="f">Price area<select id="sArea"></select></label>
           <label class="f">VAT, %<input type="number" id="sVat" step="0.5"></label>
+          <label class="f">Price model
+            <select id="sPricing">
+              <option value="spot">Spot per quarter</option>
+              <option value="daily">Spot, daily average</option>
+              <option value="fixed">Fixed price</option>
+            </select>
+          </label>
+          <label class="f" id="sFixedWrap">Fixed energy price, öre/kWh excl. VAT<input type="number" id="sFixed" step="0.01"></label>
           <label class="f" style="grid-column:1/-1">Notification title<input type="text" id="sTitle"></label>
           <label class="f">🟢 Green below, kr<input type="number" id="tGreen" step="0.1"></label>
           <label class="f">🟡 Yellow above, kr<input type="number" id="tYellow" step="0.1"></label>
@@ -336,14 +345,13 @@ function stat(k, v, s, level) {
 }
 async function loadOverview() {
   const d = await api(C("/overview") + ($("quarter").checked ? "?q=1" : ""));
-  $("areaBadge").textContent = d.area;
   const t = d.thresholds;
   $("legend").innerHTML = `<span><i style="background:${LEVEL.green}"></i>below ${fmt(t.green, 1)}</span>
     <span><i style="background:${LEVEL.white}"></i>${fmt(t.green, 1)}–${fmt(t.yellow, 1)}</span>
     <span><i style="background:${LEVEL.yellow}"></i>above ${fmt(t.yellow, 1)}</span><span><i style="background:${LEVEL.red}"></i>above ${fmt(t.red, 1)} kr</span>`;
   const w = d.windows[3];
   $("stats").innerHTML =
-    stat("Right now", d.current ? `${fmt(d.current.kr)} <small>kr/kWh</small>` : "–", d.current ? `${d.current.from}–${d.current.to} · spot ${fmt(d.current.spot, 1)} öre` : "no price", d.current?.level) +
+    stat("Right now", d.current ? `${fmt(d.current.kr)} <small>kr/kWh</small>` : "–", d.current ? `${d.current.from}–${d.current.to} · ${settings.pricing === "spot" ? "spot" : "energy"} ${fmt(d.current.spot, 1)} öre` : "no price", d.current?.level) +
     stat("Today, average", d.today ? `${fmt(d.today.avg)} <small>kr</small>` : "–", d.today ? `low ${fmt(d.today.min.kr)} at ${d.today.min.t} · high ${fmt(d.today.max.kr)} at ${d.today.max.t}` : "", d.today?.avg_level) +
     stat("Tomorrow, average", d.tomorrow?.complete ? `${fmt(d.tomorrow.avg)} <small>kr</small>` : "–", d.tomorrow?.complete ? `low ${fmt(d.tomorrow.min.kr)} at ${d.tomorrow.min.t} · high ${fmt(d.tomorrow.max.kr)} at ${d.tomorrow.max.t}` : "published around 13:00", d.tomorrow?.complete ? d.tomorrow.avg_level : null) +
     stat("Cheapest 3 h ahead", w ? `${w.start}–${w.end}` : "–", w ? `${w.tomorrow ? "tomorrow · " : ""}average ${fmt(w.kr)} kr/kWh` : "not enough prices yet", null);
@@ -376,7 +384,7 @@ async function loadOverview() {
       responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
       plugins: { legend: { display: false }, tooltip: { callbacks: {
         title: items => { const s = all[items[0].dataIndex]; return `${new Date(s.ts * 1000).toLocaleDateString("sv-SE", { weekday: "long" })} ${s.t}`; },
-        label: it => { const s = all[it.dataIndex]; return [` ${fmt(s.kr)} kr/kWh`, ` spot ${fmt(s.spot, 1)} öre/kWh`]; } } } },
+        label: it => { const s = all[it.dataIndex]; return [` ${fmt(s.kr)} kr/kWh`, ` ${settings.pricing === "spot" ? "spot" : "energy"} ${fmt(s.spot, 1)} öre/kWh`]; } } } },
       scales: {
         x: { ticks: { color: "#2b2b2b", autoSkip: true, maxTicksLimit: 24, maxRotation: 0 }, grid: { display: false } },
         y: { beginAtZero: true, title: { display: true, text: "kr/kWh", color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
@@ -440,11 +448,13 @@ async function loadChargers() {
   $("addCharger").onclick = addCharger;
   $("targets").value = settings.targets.join("\n");
   $("envHint").style.display = settings.uses_env_targets ? "" : "none";
-  $("areaBadge").textContent = all ? "all" : settings.area;
+  $("areaBadge").textContent = all ? "all" : settings.area + ({ daily: " · daily avg", fixed: " · fixed" }[settings.pricing] || "");
   history.replaceState(null, "", "?c=" + cid);
   if (all) return;
   $("sName").value = settings.name;
   $("sArea").innerHTML = areas.map(a => `<option ${a === settings.area ? "selected" : ""}>${a}</option>`).join("");
+  $("sPricing").value = settings.pricing || "spot"; $("sFixed").value = settings.fixed_ore ?? 0;
+  $("sFixedWrap").style.display = $("sPricing").value === "fixed" ? "" : "none";
   $("sVat").value = settings.vat; $("sTitle").value = settings.title; $("sTitle").placeholder = "Elpris " + settings.name;
   $("tGreen").value = settings.thresholds.green; $("tYellow").value = settings.thresholds.yellow; $("tRed").value = settings.thresholds.red;
   $("fees").querySelector("tbody").innerHTML = "";
@@ -516,12 +526,14 @@ $("lAdd").onclick = async () => {
 };
 
 $("addFee").onclick = () => feeRow();
+$("sPricing").onchange = () => $("sFixedWrap").style.display = $("sPricing").value === "fixed" ? "" : "none";
 $("saveSettings").onclick = async () => {
   const fees = [...$("fees").querySelectorAll("tbody tr")].map(tr => ({
     name: tr.querySelector(".fn").value, ore: tr.querySelector(".fo").value || 0, vat: tr.querySelector(".fv").checked }));
   try {
     await api(`/api/c/${cid}`, { method: "PUT", body: {
       name: $("sName").value, area: $("sArea").value, vat: $("sVat").value, title: $("sTitle").value, fees,
+      pricing: $("sPricing").value, fixed_ore: $("sFixed").value || 0,
       thresholds: { green: $("tGreen").value, yellow: $("tYellow").value, red: $("tRed").value } } });
     toast("Settings saved"); await loadChargers(); loadAll();
   } catch (e) { toast("Could not save: " + e.message, true); }

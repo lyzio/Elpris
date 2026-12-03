@@ -27,7 +27,15 @@ house in different zones, or a workplace charger with a different grid tariff.</
 <h2>Total price</h2>
 <p>Each 15-minute (or hourly) spot price is turned into what you pay per kWh:</p>
 <div class="formula">total = (spot + fees with VAT) × (1 + VAT) + fees after VAT</div>
-<p>Fees are listed in öre/kWh and each one is ticked as before or after VAT. Add your grid operator's transfer fee, energy tax,
+<p>The energy price depends on the charger's <b>price model</b>:</p>
+<ul>
+  <li><b>Spot per quarter</b> – each quarter-hour (hour before October 2025) at its own spot price. Timing matters.</li>
+  <li><b>Spot, daily average</b> – every hour of a day costs that day's average spot price, as on many daily-average contracts.
+    Which day you charge matters, not which hour.</li>
+  <li><b>Fixed price</b> – your agreed energy price in öre/kWh (excl. VAT) replaces spot entirely.</li>
+</ul>
+<p>Charts, notifications, the charging log, the forecast and the All chargers comparison all follow the model.
+Fees are listed in öre/kWh and each one is ticked as before or after VAT. Add your grid operator's transfer fee, energy tax,
 your retailer's markup and so on. The default is energy tax only, so <b>check your own bills</b>.
 The colours use your thresholds in kr/kWh: green below, white between, yellow above and red above the highest.</p>
 

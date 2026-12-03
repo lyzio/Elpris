@@ -26,9 +26,12 @@ DEFAULT_CHARGER = {
     ],
     "thresholds": {"green": 1.5, "yellow": 2.5, "red": 3.5},   # kr/kWh incl. everything
     "targets": [],                                          # Apprise URLs; empty = APPRISE_URLS from .env
+    "pricing": "spot",                                      # spot (per quarter) | daily (day's average spot) | fixed
+    "fixed_ore": 0.0,                                       # energy price for "fixed", öre/kWh excl. VAT
 }
 SETTING_KEYS = tuple(DEFAULT_CHARGER)
 
+PRICING = ("spot", "daily", "fixed")
 TRIGGERS = ("time", "published", "price")
 METRICS = ("avg", "min", "max", "current", "window", "co2", "forecast")
 CONDITIONS = ("always", "below", "above")
@@ -188,6 +191,12 @@ def _clean(s: dict, new: dict, areas) -> dict:
         s["thresholds"] = {k: _num(t.get(k), -100, 100) for k in ("green", "yellow", "red")}
     if "targets" in new:
         s["targets"] = [u.strip() for u in new["targets"] if isinstance(u, str) and u.strip()][:10]
+    if "pricing" in new:
+        if new["pricing"] not in PRICING:
+            raise ValueError("pricing must be spot, daily or fixed")
+        s["pricing"] = new["pricing"]
+    if "fixed_ore" in new:
+        s["fixed_ore"] = _num(new["fixed_ore"] or 0, -1000, 10000)
     return s
 
 
@@ -226,15 +235,47 @@ def midnight(d: date) -> datetime:
 
 
 def slots(conn, s, start: datetime, end: datetime):
-    """[(start_ts, end_ts, spot_ore, total_kr)] ordered."""
-    out = []
-    for st, en, price in conn.execute(
+    """[(start_ts, end_ts, energy_ore, total_kr)] ordered.
+
+    energy_ore is what the charger pays for the energy itself: the slot's spot price, the day's average spot
+    price, or the fixed price, depending on the charger's price model.
+    """
+    rows = conn.execute(
         "SELECT start_ts, end_ts, price FROM prices WHERE area=? AND start_ts >= ? AND start_ts < ? ORDER BY start_ts",
         (s["area"], int(start.timestamp()), int(end.timestamp())),
-    ):
-        spot = price / 10
+    ).fetchall()
+    model = s.get("pricing", "spot")
+    if model == "daily" and rows:
+        days = day_spot_averages(conn, s["area"], datetime.fromtimestamp(rows[0][0], TZ).date(),
+                                 datetime.fromtimestamp(rows[-1][0], TZ).date())
+    out = []
+    for st, en, price in rows:
+        if model == "fixed":
+            spot = s.get("fixed_ore", 0.0)
+        elif model == "daily":
+            spot = days.get(datetime.fromtimestamp(st, TZ).date(), price / 10)
+        else:
+            spot = price / 10
         out.append((st, en, spot, total_ore(spot, s) / 100))
     return out
+
+
+def day_spot_averages(conn, area, first: date, last: date):
+    """{date: time-weighted average spot öre/kWh} for whole local days."""
+    acc = defaultdict(lambda: [0.0, 0])
+    for st, en, price in conn.execute(
+        "SELECT start_ts, end_ts, price FROM prices WHERE area=? AND start_ts >= ? AND start_ts < ?",
+        (area, int(midnight(first).timestamp()), int(midnight(last + timedelta(days=1)).timestamp())),
+    ):
+        a = acc[datetime.fromtimestamp(st, TZ).date()]
+        a[0] += price / 10 * (en - st)
+        a[1] += en - st
+    return {d: v[0] / v[1] for d, v in acc.items() if v[1]}
+
+
+def energy_from_spot(spot_ore: float, s: dict) -> float:
+    """Energy price for a (forecast) spot price under the charger's price model. Daily = averaged later by the caller."""
+    return s.get("fixed_ore", 0.0) if s.get("pricing") == "fixed" else spot_ore
 
 
 def day_slots(conn, s, d: date):
@@ -508,7 +549,7 @@ def coming_days(conn, s, today, n=7):
                            (s["area"], int(midnight(today + timedelta(days=1)).timestamp()))).fetchall()
     fc = defaultdict(list)
     for ts, p in fc_rows:
-        fc[datetime.fromtimestamp(ts, TZ).date()].append(total_ore(p / 10, s) / 100)
+        fc[datetime.fromtimestamp(ts, TZ).date()].append(total_ore(energy_from_spot(p / 10, s), s) / 100)
     for i in range(1, n + 1):
         d = today + timedelta(days=i)
         sl = day_slots(conn, s, d)

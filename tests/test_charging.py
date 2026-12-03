@@ -186,3 +186,28 @@ def test_all_chargers_rules_pick_best_site(conn, monkeypatch):
         pass
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_price_models(conn):
+    from datetime import time as dtime
+    d = datetime.now(TZ).date()
+    add_prices(conn, "SE3", d, lambda h: 10 if h < 12 else 30)                # day average 20 öre
+    spot = charger(conn, area="SE3", vat=0, fees=[])
+    daily = charger(conn, area="SE3", vat=0, fees=[], pricing="daily")
+    fixed = charger(conn, area="SE3", vat=25, fees=[{"name": "net", "ore": 40, "vat": False}], pricing="fixed", fixed_ore=80)
+    at = lambda s, h: next(x for x in ch.day_slots(conn, s, d) if datetime.fromtimestamp(x[0], TZ).hour == h)
+    assert at(spot, 1)[3] == 0.10 and at(spot, 13)[3] == 0.30
+    assert round(at(daily, 1)[3], 4) == 0.20 and round(at(daily, 13)[3], 4) == 0.20
+    assert at(fixed, 1)[3] == (80 * 1.25 + 40) / 100
+    # a 2-hour night session: spot pays 0,10, daily pays the day average 0,20, fixed pays 1,40
+    start = datetime.combine(d, dtime(1), tzinfo=TZ)
+    for s, kr in ((spot, 0.1), (daily, 0.2), (fixed, 1.4)):
+        ch.add_session(conn, s["id"], start, start + timedelta(hours=2), 10)
+        (x,), _ = ch.sessions(conn, s["id"])
+        assert x["avg"] == kr
+    try:
+        ch.update_charger(conn, spot["id"], {"pricing": "monthly"}, None)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")

@@ -240,14 +240,12 @@ def history(cid):
     days = max(int(request.args.get("days", "90")), 0)
     now = datetime.now(ch.TZ)
     start = ch.midnight(now.date() - timedelta(days=days - 1)) if days else datetime(2000, 1, 1, tzinfo=ch.TZ)
-    rows = conn.execute(
-        "SELECT start_ts, end_ts, price FROM prices WHERE area=? AND start_ts >= ? AND start_ts < ?",
-        (s["area"], int(start.timestamp()), int(ch.midnight(now.date() + timedelta(days=2)).timestamp())),
-    ).fetchall()
+    if not days:
+        first = conn.execute("SELECT MIN(start_ts) FROM prices WHERE area=?", (s["area"],)).fetchone()[0]
+        start = datetime.fromtimestamp(first, ch.TZ) if first else now
     per_day = {}
-    for st, en, price in rows:
+    for st, en, _energy, kr in ch.slots(conn, s, start, ch.midnight(now.date() + timedelta(days=2))):   # follows the price model
         d = datetime.fromtimestamp(st, ch.TZ).date().isoformat()
-        kr = ch.total_ore(price / 10, s) / 100
         b = per_day.setdefault(d, [0.0, 0, kr, kr])
         b[0] += kr * (en - st)
         b[1] += en - st
@@ -410,7 +408,7 @@ def charger_forecast(cid):
     from app import forecast_payload
     conn = bp.db()
     s = ch.get_charger(conn, cid)
-    out = forecast_payload(conn, s["area"], convert=lambda v: round(ch.total_ore(v / 10, s) / 100, 3))
+    out = forecast_payload(conn, s["area"], convert=lambda v: round(ch.total_ore(ch.energy_from_spot(v / 10, s), s) / 100, 3))
     for d in out["days"]:
         d["level"] = ch.level(d["p50"], s)
     return jsonify(out)
