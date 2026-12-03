@@ -1,0 +1,465 @@
+"""
+Charging price: total price per charger incl. fees and VAT, statistics and notification rules.
+
+Each charger has its own price area, fees, VAT, colour thresholds, recipients and rules.
+Total price for a slot (öre/kWh):
+    (spot + fees subject to VAT) * (1 + VAT) + fees added after VAT
+"""
+import json
+import logging
+import os
+import time
+from datetime import date, datetime, time as dtime, timedelta
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("Europe/Stockholm")
+log = logging.getLogger("charging")
+
+DEFAULT_CHARGER = {
+    "name": "Charger 1",
+    "area": os.environ.get("DEFAULT_AREA", "SE3"),
+    "title": "",                                            # notification title; empty = "Elpris <name>"
+    "vat": 25.0,                                            # percent
+    "fees": [                                               # öre/kWh; add your grid and retailer fees on the page
+        {"name": "Energiskatt", "ore": 36.0, "vat": True},
+    ],
+    "thresholds": {"green": 1.5, "yellow": 2.5, "red": 3.5},   # kr/kWh incl. everything
+    "targets": [],                                          # Apprise URLs; empty = APPRISE_URLS from .env
+}
+SETTING_KEYS = tuple(DEFAULT_CHARGER)
+
+TRIGGERS = ("time", "published", "price")
+METRICS = ("avg", "min", "max", "current", "window")
+CONDITIONS = ("always", "below", "above")
+
+DEFAULT_TEMPLATES = {
+    "avg": "{emoji} {charger} {day} ({date}): {kr} kr/kWh ({ore} öre/kWh)",
+    "min": "{emoji} {charger}: lägsta pris {day} {kr} kr/kWh kl {time}",
+    "max": "{emoji} {charger}: högsta pris {day} {kr} kr/kWh kl {time}",
+    "current": "{emoji} {charger} just nu: {kr} kr/kWh ({time})",
+    "window": "🔌 {charger}: billigaste {hours} h {day} {start}–{end}, snitt {kr} kr/kWh",
+}
+
+PRESETS = [
+    {"name": "Dagens pris", "trigger": "time", "time": "06:00", "weekdays": [0, 1, 2, 3, 4, 5, 6],
+     "day": "today", "metric": "avg", "condition": "always"},
+    {"name": "Morgondagens priser", "trigger": "published", "day": "tomorrow", "metric": "avg", "condition": "always"},
+    {"name": "Billigt just nu", "trigger": "price", "metric": "current", "condition": "below", "value": 1.5},
+    {"name": "Billigaste laddning i natt", "trigger": "time", "time": "20:00", "weekdays": [0, 1, 2, 3, 4, 5, 6],
+     "day": "today", "metric": "window", "hours": 4, "until": "07:00", "condition": "always"},
+]
+
+
+# ---------------- chargers ----------------
+
+def env_targets():
+    return os.environ.get("APPRISE_URLS", "").replace(",", " ").split()
+
+
+def _merge(raw: dict) -> dict:
+    s = json.loads(json.dumps(DEFAULT_CHARGER))
+    s.update({k: v for k, v in raw.items() if k in SETTING_KEYS})
+    return s
+
+
+def chargers(conn):
+    """All chargers as {id: settings}, in creation order."""
+    return {cid: {"id": cid, **_merge(json.loads(raw))}
+            for cid, raw in conn.execute("SELECT id, settings FROM chargers ORDER BY position, id")}
+
+
+def get_charger(conn, cid: int):
+    row = conn.execute("SELECT settings FROM chargers WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise LookupError("unknown charger")
+    return {"id": cid, **_merge(json.loads(row[0]))}
+
+
+def targets(s: dict):
+    return s["targets"] or env_targets()
+
+
+def title(s: dict):
+    return s["title"] or f"Elpris {s['name']}"
+
+
+def ensure_charger(conn):
+    """Make sure at least one charger exists; returns the first id."""
+    row = conn.execute("SELECT id FROM chargers ORDER BY position, id LIMIT 1").fetchone()
+    if row:
+        return row[0]
+    return create_charger(conn, {})
+
+
+def create_charger(conn, settings: dict, areas=None):
+    s = _clean(_merge(settings), settings, areas)
+    with conn:
+        pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM chargers").fetchone()[0]
+        cur = conn.execute("INSERT INTO chargers (settings, position, created_at) VALUES (?, ?, ?)",
+                           (json.dumps(s), pos, int(time.time())))
+    return cur.lastrowid
+
+
+def update_charger(conn, cid: int, new: dict, areas):
+    s = _clean(get_charger(conn, cid), new, areas)
+    with conn:
+        conn.execute("UPDATE chargers SET settings=? WHERE id=?", (json.dumps({k: s[k] for k in SETTING_KEYS}), cid))
+    return {"id": cid, **s}
+
+
+def delete_charger(conn, cid: int):
+    if conn.execute("SELECT COUNT(*) FROM chargers").fetchone()[0] <= 1:
+        raise ValueError("can't delete the last charger")
+    with conn:
+        conn.execute("DELETE FROM charge_rules WHERE charger_id=?", (cid,))
+        conn.execute("DELETE FROM chargers WHERE id=?", (cid,))
+
+
+def _clean(s: dict, new: dict, areas) -> dict:
+    s = {k: s[k] for k in SETTING_KEYS}
+    if "name" in new:
+        s["name"] = str(new["name"]).strip()[:40] or s["name"]
+    if "area" in new:
+        if areas is not None and new["area"] not in areas:
+            raise ValueError("unknown area")
+        s["area"] = str(new["area"])
+    if "title" in new:
+        s["title"] = str(new["title"]).strip()[:80]
+    if "vat" in new:
+        s["vat"] = _num(new["vat"], 0, 100)
+    if "fees" in new:
+        fees = []
+        for f in list(new["fees"])[:30]:
+            name = str(f.get("name", "")).strip()[:60]
+            if name:
+                fees.append({"name": name, "ore": _num(f.get("ore", 0) or 0, -1000, 10000), "vat": bool(f.get("vat"))})
+        s["fees"] = fees
+    if "thresholds" in new:
+        t = new["thresholds"]
+        s["thresholds"] = {k: _num(t.get(k), -100, 100) for k in ("green", "yellow", "red")}
+    if "targets" in new:
+        s["targets"] = [u.strip() for u in new["targets"] if isinstance(u, str) and u.strip()][:10]
+    return s
+
+
+def _num(v, lo, hi):
+    v = float(str(v).replace(",", "."))
+    if not (lo <= v <= hi):
+        raise ValueError(f"value {v} out of range")
+    return v
+
+
+# ---------------- prices ----------------
+
+def total_ore(spot_ore: float, s: dict) -> float:
+    with_vat = sum(f["ore"] for f in s["fees"] if f["vat"])
+    after = sum(f["ore"] for f in s["fees"] if not f["vat"])
+    return (spot_ore + with_vat) * (1 + s["vat"] / 100) + after
+
+
+def emoji(kr: float, s: dict) -> str:
+    t = s["thresholds"]
+    if kr > t["red"]:
+        return "🔴"
+    if kr > t["yellow"]:
+        return "🟡"
+    if kr < t["green"]:
+        return "🟢"
+    return "⚪"
+
+
+def level(kr: float, s: dict) -> str:
+    return {"🔴": "red", "🟡": "yellow", "🟢": "green", "⚪": "white"}[emoji(kr, s)]
+
+
+def midnight(d: date) -> datetime:
+    return datetime.combine(d, dtime.min, tzinfo=TZ)
+
+
+def slots(conn, s, start: datetime, end: datetime):
+    """[(start_ts, end_ts, spot_ore, total_kr)] ordered."""
+    out = []
+    for st, en, price in conn.execute(
+        "SELECT start_ts, end_ts, price FROM prices WHERE area=? AND start_ts >= ? AND start_ts < ? ORDER BY start_ts",
+        (s["area"], int(start.timestamp()), int(end.timestamp())),
+    ):
+        spot = price / 10
+        out.append((st, en, spot, total_ore(spot, s) / 100))
+    return out
+
+
+def day_slots(conn, s, d: date):
+    return slots(conn, s, midnight(d), midnight(d + timedelta(days=1)))
+
+
+def covers_day(sl, d: date) -> bool:
+    need = (midnight(d + timedelta(days=1)) - midnight(d)).total_seconds()
+    return sum(en - st for st, en, *_ in sl) >= need - 3600     # allow one missing hour
+
+
+def avg(sl):
+    dur = sum(en - st for st, en, *_ in sl)
+    return sum((en - st) * kr for st, en, _s, kr in sl) / dur if dur else None
+
+
+def hhmm(ts):
+    return datetime.fromtimestamp(ts, TZ).strftime("%H:%M")
+
+
+def cheapest_window(sl, hours: float, start_ts: int, end_ts: int):
+    """Cheapest contiguous window of `hours` within [start_ts, end_ts). Returns (start, end, avg_kr) or None."""
+    need = int(hours * 3600)
+    sl = [x for x in sl if x[0] >= start_ts and x[1] <= end_ts]
+    best = None
+    for i in range(len(sl)):
+        dur, cost, j = 0, 0.0, i
+        while j < len(sl) and dur < need:
+            if j > i and sl[j][0] != sl[j - 1][1]:
+                break                                       # gap in data
+            take = min(sl[j][1] - sl[j][0], need - dur)
+            dur += take
+            cost += take * sl[j][3]
+            j += 1
+        if dur == need:
+            a = cost / need
+            if best is None or a < best[2]:
+                best = (sl[i][0], sl[i][0] + need, a)
+    return best
+
+
+# ---------------- rules ----------------
+
+def clean_rule(r: dict) -> dict:
+    trigger = r.get("trigger", "time")
+    if trigger not in TRIGGERS:
+        raise ValueError("unknown trigger")
+    metric = r.get("metric", "avg")
+    if metric not in METRICS:
+        raise ValueError("unknown metric")
+    condition = r.get("condition", "always")
+    if condition not in CONDITIONS:
+        raise ValueError("unknown condition")
+    out = {
+        "name": str(r.get("name") or "Rule").strip()[:80],
+        "trigger": trigger,
+        "metric": "current" if trigger == "price" else metric,
+        "condition": condition,
+        "template": str(r.get("template") or "").strip()[:500],
+    }
+    if trigger == "time":
+        out["time"] = _hhmm(r.get("time", "07:00"))
+        days = [int(d) for d in r.get("weekdays", list(range(7))) if str(d).isdigit() and 0 <= int(d) <= 6]
+        out["weekdays"] = sorted(set(days)) or list(range(7))
+        out["day"] = "tomorrow" if r.get("day") == "tomorrow" else "today"
+    elif trigger == "published":
+        out["day"] = "tomorrow"
+    else:
+        out["day"] = "today"
+    if out["metric"] == "current" and trigger != "price" and out["day"] == "tomorrow":
+        out["day"] = "today"
+    if out["metric"] == "window":
+        out["hours"] = _num(r.get("hours", 3), 0.25, 24)
+        out["until"] = _hhmm(r.get("until", "07:00"))
+    if condition != "always":
+        out["value"] = _num(r.get("value", 0), -100, 100)
+    return out
+
+
+def _hhmm(v):
+    t = datetime.strptime(str(v).strip(), "%H:%M")
+    return t.strftime("%H:%M")
+
+
+def describe(r: dict) -> str:
+    """Short English summary of a rule for the settings page."""
+    names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    if r["trigger"] == "time":
+        wd = r.get("weekdays", [])
+        when = f"{'Every day' if len(wd) == 7 else ', '.join(names[d] for d in wd)} at {r['time']}"
+    elif r["trigger"] == "published":
+        when = "When tomorrow's prices are published"
+    else:
+        when = "When the current price"
+    hours = f"{r.get('hours', 0):g}"
+    what = {"avg": "day average", "min": "lowest price", "max": "highest price", "current": "price right now",
+            "window": f"cheapest {hours} h before {r.get('until')}"}[r["metric"]]
+    if r["trigger"] == "price":
+        side = "drops below" if r["condition"] == "below" else "rises above" if r["condition"] == "above" else "changes"
+        lim = f" {fmt(r['value'])} kr" if r["condition"] != "always" else ""
+        return f"{when} {side}{lim}"
+    if r["metric"] == "current" or (r["metric"] == "window" and r["day"] == "today"):
+        day = ""
+    else:
+        day = " tomorrow" if r["day"] == "tomorrow" else " today"
+    cond = "" if r["condition"] == "always" else f", only if {'below' if r['condition'] == 'below' else 'above'} {fmt(r['value'])} kr"
+    return f"{when}: {what}{day}{cond}"
+
+
+def fmt(v, d=2):
+    return f"{v:.{d}f}".replace(".", ",").replace("-", "−")
+
+
+def evaluate(conn, s, r: dict, now: datetime | None = None):
+    """Compute a rule's value and message now. Returns dict(available, value, met, text, detail)."""
+    now = now or datetime.now(TZ)
+    today = now.date()
+    d = today + timedelta(days=1) if r["day"] == "tomorrow" else today
+    day_word = "imorgon" if d != today else "idag"
+    vars_ = {"area": s["area"], "charger": s["name"], "date": d.isoformat(), "day": day_word,
+             "hours": "", "start": "", "end": "", "time": ""}
+
+    if r["metric"] == "current":
+        sl = slots(conn, s, now - timedelta(hours=2), now + timedelta(hours=1))
+        cur = next((x for x in sl if x[0] <= now.timestamp() < x[1]), None)
+        if not cur:
+            return {"available": False, "text": "Inget pris för just nu."}
+        value, vars_["time"] = cur[3], f"{hhmm(cur[0])}–{hhmm(cur[1])}"
+    elif r["metric"] == "window":
+        until = datetime.strptime(r["until"], "%H:%M").time()
+        if r["day"] == "tomorrow" or r["trigger"] == "published":
+            frm = midnight(d)
+            to = datetime.combine(d, until, tzinfo=TZ)
+            if to <= frm:
+                to = midnight(d + timedelta(days=1))
+        else:
+            frm = now
+            to = datetime.combine(today, until, tzinfo=TZ)
+            if to <= now:
+                to += timedelta(days=1)
+        sl = slots(conn, s, frm - timedelta(hours=1), to)
+        w = cheapest_window(sl, r["hours"], int(frm.timestamp()) - int(frm.timestamp()) % 900, int(to.timestamp()))
+        if not w:
+            return {"available": False, "text": f"Inga priser för hela perioden fram till {to.strftime('%a %H:%M')} ännu."}
+        value = w[2]
+        vars_.update(start=hhmm(w[0]), end=hhmm(w[1]), hours=fmt(r["hours"], 2).rstrip("0").rstrip(","))
+        if datetime.fromtimestamp(w[0], TZ).date() != today:
+            vars_["day"] = "imorgon"
+    else:
+        sl = day_slots(conn, s, d)
+        if not sl or not covers_day(sl, d):
+            return {"available": False, "text": f"Priserna för {d.isoformat()} är inte publicerade ännu."}
+        if r["metric"] == "avg":
+            value = avg(sl)
+        else:
+            pick = min(sl, key=lambda x: x[3]) if r["metric"] == "min" else max(sl, key=lambda x: x[3])
+            value, vars_["time"] = pick[3], hhmm(pick[0])
+
+    met = (r["condition"] == "always" or (r["condition"] == "below" and value < r["value"])
+           or (r["condition"] == "above" and value > r["value"]))
+    vars_.update(kr=fmt(value), ore=fmt(value * 100), emoji=emoji(value, s))
+    template = r.get("template") or DEFAULT_TEMPLATES[r["metric"]]
+    try:
+        text = template.format(**vars_)
+    except (KeyError, IndexError, ValueError) as exc:
+        text = f"(fel i mallen: {exc}) " + DEFAULT_TEMPLATES[r["metric"]].format(**vars_)
+    return {"available": True, "value": round(value, 4), "met": met, "text": text}
+
+
+# ---------------- sending ----------------
+
+def send(targets, title, body):
+    """Send through Apprise. Returns (ok, detail)."""
+    if not targets:
+        return False, "No recipients (Apprise URLs) set."
+    try:
+        import apprise
+    except ImportError:
+        return False, "Apprise is not installed."
+    ap = apprise.Apprise()
+    bad = [u for u in targets if not ap.add(u)]
+    if not len(ap):
+        return False, "Invalid Apprise URL: " + ", ".join(_mask(u) for u in bad)
+    with apprise.LogCapture(level=logging.WARNING) as logs:
+        ok = ap.notify(title=title, body=body)
+        detail = logs.getvalue().strip()
+    if bad:
+        detail = ("Invalid URL: " + ", ".join(_mask(u) for u in bad) + ". " + detail).strip()
+    return bool(ok), (detail[-500:] if detail else ("Sent" if ok else "Failed"))
+
+
+def _mask(u: str) -> str:
+    return u[:18] + "…" if len(u) > 20 else u
+
+
+def log_send(conn, kind, charger_id, rule_id, ok, message):
+    with conn:
+        conn.execute("INSERT INTO charge_log (ts, charger_id, rule_id, kind, ok, message) VALUES (?,?,?,?,?,?)",
+                     (int(time.time()), charger_id, rule_id, kind, int(ok), message[:1000]))
+        conn.execute("DELETE FROM charge_log WHERE id NOT IN (SELECT id FROM charge_log ORDER BY id DESC LIMIT 1000)")
+
+
+def rules(conn, charger_id=None, enabled_only=False):
+    q, args = "SELECT id, charger_id, rule, enabled, last_key, last_state FROM charge_rules WHERE 1=1", []
+    if charger_id is not None:
+        q += " AND charger_id=?"
+        args.append(charger_id)
+    if enabled_only:
+        q += " AND enabled=1"
+    return [{"id": i, "charger_id": c, **json.loads(r), "enabled": bool(e), "last_key": k, "last_state": bool(st)}
+            for i, c, r, e, k, st in conn.execute(q + " ORDER BY id", args)]
+
+
+# ---------------- scheduler (used by notify.py) ----------------
+
+def tick(conn, now: datetime | None = None):
+    """Check every enabled rule once. Returns list of (rule_id, sent, text)."""
+    now = now or datetime.now(TZ)
+    all_chargers = chargers(conn)
+    today = now.date()
+    done = []
+    for r in rules(conn, enabled_only=True):
+        s = all_chargers.get(r["charger_id"])
+        if s is None:
+            continue
+        try:
+            if r["trigger"] == "time":
+                due = datetime.combine(today, datetime.strptime(r["time"], "%H:%M").time(), tzinfo=TZ)
+                if today.weekday() not in r["weekdays"] or now < due or r["last_key"] == today.isoformat():
+                    continue
+                key = today.isoformat()
+                if now - due > timedelta(hours=2):                  # e.g. server was down: skip, don't spam late
+                    _set(conn, r["id"], last_key=key)
+                    continue
+                res = evaluate(conn, s, r, now)
+                if not res["available"]:
+                    if now - due > timedelta(minutes=90):
+                        _set(conn, r["id"], last_key=key)
+                        log_send(conn, "rule", s["id"], r["id"], False, f"{r['name']}: {res['text']}")
+                    continue                                        # keep trying for a while
+                _set(conn, r["id"], last_key=key)
+                if res["met"]:
+                    done.append(_deliver(conn, s, r, res))
+            elif r["trigger"] == "published":
+                tomorrow = today + timedelta(days=1)
+                if r["last_key"] == tomorrow.isoformat():
+                    continue
+                if not covers_day(day_slots(conn, s, tomorrow), tomorrow):
+                    continue
+                res = evaluate(conn, s, r, now)
+                _set(conn, r["id"], last_key=tomorrow.isoformat())
+                if res["available"] and res["met"]:
+                    done.append(_deliver(conn, s, r, res))
+            else:                                                   # price: send when the condition becomes true
+                res = evaluate(conn, s, r, now)
+                if not res["available"]:
+                    continue
+                if res["met"] and not r["last_state"]:
+                    done.append(_deliver(conn, s, r, res))
+                if res["met"] != r["last_state"]:
+                    _set(conn, r["id"], last_state=int(res["met"]))
+        except Exception as exc:                                    # noqa: BLE001 - one bad rule must not stop the rest
+            log.exception("rule %s failed", r.get("id"))
+            log_send(conn, "rule", s["id"], r.get("id"), False, f"{r.get('name')}: error {exc}")
+    return done
+
+
+def _set(conn, rid, **kw):
+    with conn:
+        for col, val in kw.items():
+            conn.execute(f"UPDATE charge_rules SET {col}=? WHERE id=?", (val, rid))
+
+
+def _deliver(conn, s, r, res):
+    ok, detail = send(targets(s), title(s), res["text"])
+    log_send(conn, "rule", s["id"], r["id"], ok, f"{r['name']}: {res['text']}" + ("" if ok else f" — {detail}"))
+    return (r["id"], ok, res["text"])

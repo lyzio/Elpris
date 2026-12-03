@@ -1,0 +1,15 @@
+# Optional: join an existing network so the web app and notifier can reach your notification service
+# (e.g. a signal-cli-rest-api or Apprise API container) by its container name.
+#   docker compose -f compose.yaml -f compose.network.yaml up -d
+# Set NOTIFY_NETWORK in .env to that network's name (docker/podman network ls).
+services:
+  web:
+    networks: [default, notify]
+  notify:
+    networks: [default, notify]
+
+networks:
+  default: {}
+  notify:
+    external: true
+    name: ${NOTIFY_NETWORK}

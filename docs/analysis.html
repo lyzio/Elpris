@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analysis – Elpris</title>
+<meta name="description" content="How Elpris relates prices to weather and market drivers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="index.html">Elpris</a><nav><a href="index.html">Overview</a><a href="setup.html">Setup</a><a href="charging.html">Charging</a><a href="analysis.html" class="on">Analysis</a><a href="data.html">Data sources</a><a href="https://github.com/lyzio/Elpris">GitHub</a></nav></div></header>
+<main>
+
+<h1>Analysis</h1>
+<p class="lead">The <code>/analysis</code> page asks: when the price was unusually low or high, what was going on?</p>
+
+<figure><img src="img/analysis.png" alt="Analysis page with the cheapest and priciest hours and a wind rose"><figcaption>Weather in the cheapest and priciest 10 % of hours, and price by wind direction and speed.</figcaption></figure>
+
+<h2>Price vs normal</h2>
+<p>Raw correlations mostly measure the season and time of day – sunny days are summer days, and summer is cheap. So every hourly price
+is first compared with its <b>normal</b>: the average price for the same hour of day, on the same kind of day (weekday or weekend),
+within ±14 days, leaving out the day itself. The difference, in öre/kWh, is what the charts group. Negative means cheaper than usual.</p>
+
+<h2>Weather</h2>
+<ul>
+  <li><b>Wind rose</b> – direction the wind comes from × wind speed at 100 m (turbine height). Each cell is coloured by the
+    average price vs normal in those hours; cells with fewer than 10 hours are hatched.</li>
+  <li><b>Wind speed</b> – all directions together. Turbines start around 3 m/s and reach full output around 12 m/s.</li>
+  <li><b>Temperature vs normal</b> – how much colder or warmer than usual for that hour and time of year. Cold means heating demand.</li>
+  <li><b>Sunshine</b> – the day's sunshine as a share of daylight (raw hours would just follow day length), per season.</li>
+</ul>
+<p>Weather is the average of a few points per zone, placed where wind farms and people are. It's observed/reanalysis data, not the
+forecast the market saw when prices were set the day before.</p>
+
+<h2>Market drivers</h2>
+<figure><img src="img/drivers.png" alt="Bar charts for Germany, net export, wind output and nuclear offline, and a reservoir chart"><figcaption>Market drivers from ENTSO-E, grouped the same way.</figcaption></figure>
+<ul>
+  <li><b>Germany vs its normal</b> – Germany's own price against its own normal. Shows how much of a German price swing reaches the zone.</li>
+  <li><b>Net export</b> – MW leaving the zone across its cables minus MW coming in.</li>
+  <li><b>Swedish wind output</b> – actual wind generation SE1–SE4 together.</li>
+  <li><b>Nuclear offline</b> – Swedish nuclear capacity unavailable according to outage reports.</li>
+  <li><b>Hydro reservoirs</b> – weekly filling in Sweden and Norway. Moves slowly, but sets the overall Nordic price level.</li>
+</ul>
+
+<h2>Caveats</h2>
+<ul>
+  <li>Grouping shows association, not cause. Windy weather is often mild weather, so wind and temperature overlap.</li>
+  <li>Anything that lasts weeks – a long reactor outage, a dry year – partly moves the ±14-day normal itself, so it shows up weaker than it is.</li>
+  <li>Bars and cells based on few hours are faded. Hover for the hour count and standard error.</li>
+</ul>
+
+</main>
+<footer>Elpris is free software under the <a href="https://github.com/lyzio/Elpris/blob/main/LICENSE">GNU AGPL-3.0</a>.
+Not affiliated with Nord Pool, ENTSO-E, Open-Meteo or the ECB. Screenshots show example data.</footer>
+</body>
+</html>

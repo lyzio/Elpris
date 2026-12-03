@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Charging Price</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #1E272E; --title: #F53B57; --panel: #26323a; --line: #34434d; --text: #d2dae2; --muted: #8d9aa5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
+         font: 15px/1.5 "IBM Plex Sans", system-ui, sans-serif; padding: 16px; }
+  .card { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; text-align: center; }
+  h1 { color: var(--title); font-weight: 600; font-size: 24px; margin: 0 0 4px; }
+  p { color: var(--muted); margin: 0 0 20px; }
+  input { width: 100%; font: 500 30px "IBM Plex Mono", monospace; letter-spacing: .45em; text-align: center; padding: 10px 0 10px .45em;
+          background: var(--bg); color: #fff; border: 1px solid var(--line); border-radius: 8px; outline: none; }
+  input:focus { border-color: var(--title); }
+  .msg { min-height: 22px; margin-top: 12px; font-size: 14px; color: #ff8a8a; }
+  a { color: var(--muted); font-size: 13px; }
+  .shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <h1>Charging price</h1>
+    {% if configured %}
+    <p>Enter your 6-digit PIN</p>
+    <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" autofocus aria-label="PIN">
+    <div class="msg" id="msg"></div>
+    {% else %}
+    <p>No PIN is set. Set <code>CHARGING_PIN</code> (6 digits) in <code>.env</code> and restart the containers.</p>
+    {% endif %}
+    <a href="{{ url_for('index') }}">← Public prices</a> · <a href="https://github.com/lyzio/Elpris">Source</a>
+  </div>
+{% if configured %}
+<script>
+const pin = document.getElementById("pin"), msg = document.getElementById("msg"), card = document.getElementById("card");
+let busy = false;
+pin.addEventListener("input", () => {
+  pin.value = pin.value.replace(/\D/g, "").slice(0, 6);
+  if (pin.value.length === 6) submit();
+});
+async function submit() {
+  if (busy) return;
+  busy = true; msg.textContent = "";
+  try {
+    const r = await fetch("{{ url_for('charging.login') }}", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Elpris": "1" },
+      body: JSON.stringify({ pin: pin.value }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { location.reload(); return; }
+    card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+    if (r.status === 429) msg.textContent = `Too many attempts. Try again in ${Math.ceil((d.retry || 60) / 60)} min.`;
+    else msg.textContent = d.left != null ? `Wrong PIN – ${d.left} attempt${d.left === 1 ? "" : "s"} left` : "Wrong PIN";
+    pin.value = "";
+  } catch { msg.textContent = "Could not reach the server."; }
+  busy = false; pin.focus();
+}
+</script>
+{% endif %}
+</body>
+</html>

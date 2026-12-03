@@ -1,0 +1,61 @@
+# Elpris – start with:  docker compose up -d   (or podman-compose up -d)
+# Settings and secrets go in .env (copy .env.example).
+# To build locally instead of pulling the image:  docker compose up -d --build
+
+x-common: &common
+  image: ghcr.io/lyzio/elpris:latest
+  build: .
+  restart: unless-stopped
+  volumes:
+    - ./data:/data
+  environment: &env
+    DB_PATH: /data/elpris.db
+    AREAS: ${AREAS:-SE1,SE2,SE3,SE4}
+    TZ: Europe/Stockholm
+
+services:
+  web:
+    <<: *common
+    container_name: elpris-web
+    ports:
+      - "${ELPRIS_BIND:-127.0.0.1:8095}:8000"
+    environment:
+      <<: *env
+      CHARGING_PIN: ${CHARGING_PIN:-}
+      APPRISE_URLS: ${APPRISE_URLS:-}
+      DEFAULT_AREA: ${DEFAULT_AREA:-SE3}
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+
+  nordpool:
+    <<: *common
+    container_name: elpris-nordpool
+    command: ["python", "-u", "retriever.py"]
+    environment:
+      <<: *env
+      BACKFILL_DAYS: "365"           # Nord Pool only serves recent months; ENTSO-E fills older history
+
+  weather:
+    <<: *common
+    container_name: elpris-weather
+    command: ["python", "-u", "weather_retriever.py"]
+    environment:
+      <<: *env
+      BACKFILL_DAYS: ${BACKFILL_DAYS:-1095}
+
+  entsoe:
+    <<: *common
+    container_name: elpris-entsoe
+    command: ["python", "-u", "entsoe_retriever.py"]
+    environment:
+      <<: *env
+      ENTSOE_TOKEN: ${ENTSOE_TOKEN:-}
+      ENTSOE_BACKFILL_DAYS: ${BACKFILL_DAYS:-1095}
+
+  notify:
+    <<: *common
+    container_name: elpris-notify
+    command: ["python", "-u", "notify.py"]
+    environment:
+      <<: *env
+      APPRISE_URLS: ${APPRISE_URLS:-}
+      DEFAULT_AREA: ${DEFAULT_AREA:-SE3}

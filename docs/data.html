@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data sources – Elpris</title>
+<meta name="description" content="Where Elpris gets its data, how often, and the terms.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="index.html">Elpris</a><nav><a href="index.html">Overview</a><a href="setup.html">Setup</a><a href="charging.html">Charging</a><a href="analysis.html">Analysis</a><a href="data.html" class="on">Data sources</a><a href="https://github.com/lyzio/Elpris">GitHub</a></nav></div></header>
+<main>
+
+<h1>Data sources</h1>
+<p class="lead">Elpris contains no data of its own: each installation fetches from these sources into its own database.
+Check each source's terms before using the data for anything beyond personal use.</p>
+
+<table>
+<tr><th>Source</th><th>What</th><th>How often</th><th>Access</th></tr>
+<tr><td><a href="https://data.nordpoolgroup.com">Nord Pool</a></td><td>Day-ahead prices SE1–SE4, SEK, 15 min</td>
+  <td>One delivery day per ~8.6 min: tomorrow from 13:00, today, then recent history</td><td>Public data-portal endpoint, unofficial and may change</td></tr>
+<tr><td><a href="https://transparency.entsoe.eu">ENTSO-E Transparency Platform</a></td><td>Day-ahead prices in SE1–4 and neighbouring zones,
+  cross-border flows, generation per type, load, hydro reservoirs, generation-unit outages</td>
+  <td>One request per 3 s: recent data refreshed every 30 min – 6 h, history back three years</td><td>Free token</td></tr>
+<tr><td><a href="https://open-meteo.com">Open-Meteo</a></td><td>Wind 10/100 m, gusts, temperature, sunshine, sunrise/sunset</td>
+  <td>Forecast every 3 h, archive every 6 h</td><td>Free, no key, non-commercial use</td></tr>
+<tr><td><a href="https://data.ecb.europa.eu">European Central Bank</a></td><td>Daily EUR/SEK reference rate</td><td>Every 6 h</td><td>Free, no key</td></tr>
+</table>
+
+<h2>How the pieces combine</h2>
+<ul>
+  <li>Nord Pool is the source of truth for Swedish prices. ENTSO-E's Swedish prices (in EUR) are converted with that day's ECB rate and
+    only fill slots where Nord Pool has nothing – mostly older history. They can differ by a fraction of a percent from Nord Pool's own SEK figures.</li>
+  <li>Neighbouring zones are converted the same way for the charts.</li>
+  <li>Open-Meteo's archive replaces its forecast for past hours as soon as it's published (a few days later).</li>
+  <li>Outage reports are kept at their latest revision; cancelled or withdrawn reports are removed.</li>
+</ul>
+
+<h2>Database</h2>
+<p>One SQLite file, <code>data/elpris.db</code>, in WAL mode so the containers can read and write at the same time.
+Main tables: <code>prices</code>, <code>entsoe_series</code>, <code>outages</code>, <code>fx</code>, <code>weather</code>,
+<code>sun_daily</code>, and for the charging page <code>chargers</code>, <code>charge_rules</code>, <code>charge_log</code>.</p>
+
+<h2>API</h2>
+<table>
+<tr><th>Endpoint</th><th>Returns</th></tr>
+<tr><td><code>/api/prices?view=hourly|quarter|daily|weekly|monthly&amp;date=YYYY-MM-DD</code></td><td>Prices per zone with weather and neighbour series</td></tr>
+<tr><td><code>/api/analysis?area=SE3&amp;days=365</code></td><td>Everything on the analysis page (<code>days=0</code> = all)</td></tr>
+<tr><td><code>/api/status</code></td><td>How much data is stored and the last fetch</td></tr>
+<tr><td><code>/healthz</code></td><td><code>ok</code> when the database is reachable</td></tr>
+</table>
+
+</main>
+<footer>Elpris is free software under the <a href="https://github.com/lyzio/Elpris/blob/main/LICENSE">GNU AGPL-3.0</a>.
+Not affiliated with Nord Pool, ENTSO-E, Open-Meteo or the ECB. Screenshots show example data.</footer>
+</body>
+</html>

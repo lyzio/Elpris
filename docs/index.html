@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview – Elpris</title>
+<meta name="description" content="Self-hosted Swedish electricity prices, weather and market analysis, and charging-price notifications.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="index.html">Elpris</a><nav><a href="index.html" class="on">Overview</a><a href="setup.html">Setup</a><a href="charging.html">Charging</a><a href="analysis.html">Analysis</a><a href="data.html">Data sources</a><a href="https://github.com/lyzio/Elpris">GitHub</a></nav></div></header>
+<main>
+
+<h1>Elpris</h1>
+<p class="lead">A small self-hosted web app for Swedish electricity prices. It collects day-ahead prices for SE1–SE4, weather
+and European market data, shows how they relate, and tells you on Signal (or anything Apprise supports) when it's cheap to charge.</p>
+
+<figure><img src="img/prices.png" alt="Price chart with daily averages for SE1–SE4 and neighbouring zones"><figcaption>Daily averages per bidding zone with German and Polish prices overlaid.</figcaption></figure>
+
+<div class="cards">
+  <a class="card" href="setup.html"><b>Set it up</b>Docker or Podman compose, one <code>.env</code> file, a reverse proxy.</a>
+  <a class="card" href="charging.html"><b>Charging page</b>Your total price per charger, history, and notification rules.</a>
+  <a class="card" href="analysis.html"><b>Analysis</b>What wind, sun, temperature, Germany, exports and nuclear do to the price.</a>
+</div>
+
+<h2>What it does</h2>
+<ul>
+  <li><b>Prices</b> – 15-minute day-ahead prices for SE1–SE4 from Nord Pool, with three years of history filled in from ENTSO-E.
+    Hourly, daily, weekly and monthly views; overlays for wind, sun and neighbouring zones.</li>
+  <li><b>Weather</b> – wind (10 m and turbine height), temperature and sunshine for a few points per zone, from Open-Meteo.</li>
+  <li><b>Market data</b> – prices in Germany, Poland, Lithuania, Denmark and Finland, cross-border flows, wind output, load,
+    hydro reservoirs and nuclear outages, from the ENTSO-E Transparency Platform.</li>
+  <li><b>Analysis</b> – every hour compared with its normal price, grouped by weather and market drivers.</li>
+  <li><b>Charging</b> – behind a PIN: your total price with grid fees, taxes and VAT, per charger, with notification rules
+    such as "the cheapest 4 hours before 07:00" or "when the price drops below 1 kr".</li>
+</ul>
+
+<h2>Quick start</h2>
+<pre><code>git clone https://github.com/lyzio/Elpris.git elpris && cd elpris
+cp .env.example .env        # add your ENTSO-E token and a 6-digit PIN
+docker compose up -d        # or: podman-compose up -d</code></pre>
+<p>Then open <code>http://127.0.0.1:8095</code>. Prices appear within minutes; history fills in over the next hours.
+See <a href="setup.html">Setup</a> for the reverse proxy and Signal.</p>
+
+<h2>How it fits together</h2>
+<table>
+<tr><th>Container</th><th>Job</th></tr>
+<tr><td><code>web</code></td><td>The pages and their JSON API (Flask + gunicorn).</td></tr>
+<tr><td><code>nordpool</code></td><td>Fetches Nord Pool day-ahead prices: tomorrow from about 13:00, today, then recent history.</td></tr>
+<tr><td><code>entsoe</code></td><td>Fetches ENTSO-E data and ECB exchange rates, newest gaps first, three years back.</td></tr>
+<tr><td><code>weather</code></td><td>Fetches Open-Meteo history and forecasts.</td></tr>
+<tr><td><code>notify</code></td><td>Checks the charging rules every 20 seconds and sends notifications.</td></tr>
+</table>
+<p>All of them share one SQLite file in <code>./data</code>. Back up that folder and you've backed up everything.</p>
+
+</main>
+<footer>Elpris is free software under the <a href="https://github.com/lyzio/Elpris/blob/main/LICENSE">GNU AGPL-3.0</a>.
+Not affiliated with Nord Pool, ENTSO-E, Open-Meteo or the ECB. Screenshots show example data.</footer>
+</body>
+</html>

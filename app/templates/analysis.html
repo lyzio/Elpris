@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price vs Weather</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<style>
+  :root {
+    --bg: #1E272E;
+    --title: #F53B57;
+    --chart-bg: #e1e1e1;
+    --panel: #26323a;
+    --line: #34434d;
+    --text: #d2dae2;
+    --muted: #8d9aa5;
+    --cheap: #1F7A8C;
+    --dear: #C0392B;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "IBM Plex Sans", system-ui, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 28px 16px 40px; }
+  header { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  h1 { color: var(--title); font-weight: 600; font-size: 28px; margin: 0; letter-spacing: -.01em; }
+  h2 { color: var(--title); font-weight: 500; font-size: 15px; margin: 0 0 4px; text-transform: uppercase; letter-spacing: .08em; }
+  header a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+  header a:hover { color: var(--text); }
+  .sub { color: var(--muted); margin: 4px 0 22px; max-width: 820px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+  .seg button { border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500; padding: 6px 14px; border-radius: 6px; cursor: pointer; }
+  .seg button.active { background: var(--title); color: #fff; }
+  .seg button .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+  .coverage { color: var(--muted); font-size: 13px; margin-left: auto; }
+
+  .profile { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+  .pcard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .pcard.cheap { border-top: 4px solid var(--cheap); }
+  .pcard.dear { border-top: 4px solid var(--dear); }
+  .pcard.all { border-top: 4px solid var(--muted); }
+  .pcard .head { font-weight: 600; color: #fff; }
+  .pcard .head small { font-weight: 400; color: var(--muted); }
+  .pcard dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: 14px; }
+  .pcard dt { color: var(--muted); }
+  .pcard dd { margin: 0; font-family: "IBM Plex Mono", monospace; text-align: right; color: #fff; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; }
+  .panel > .card { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .panel > .card > .chart { flex: 1; min-height: 300px; }
+  .panel p.note { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .card { background: var(--chart-bg); border-radius: 8px; padding: 12px; position: relative; }
+  .chart { position: relative; height: 300px; }
+  .rose-wrap { display: flex; gap: 14px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  #rose { width: 100%; max-width: 380px; height: auto; display: block; }
+  #rose path.cell { stroke: #e1e1e1; stroke-width: 1.2; cursor: default; }
+  #rose path.cell:hover { stroke: #1E272E; stroke-width: 2; }
+  .legend { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #2b2b2b; min-width: 150px; }
+  .legend .bar { height: 12px; border-radius: 3px; background: linear-gradient(90deg, var(--cheap), #f6f6f6, var(--dear)); }
+  .legend .ends { display: flex; justify-content: space-between; font-family: "IBM Plex Mono", monospace; }
+  .legend .faint { display: flex; align-items: center; gap: 6px; }
+  .legend .faint span { width: 14px; height: 12px; border-radius: 2px; background: repeating-linear-gradient(45deg, #bbb 0 2px, #e9e9e9 2px 5px); }
+  .tip { position: fixed; pointer-events: none; background: #1E272E; color: #fff; font-size: 12px; padding: 6px 8px; border-radius: 6px; display: none; z-index: 10; white-space: nowrap; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  footer { color: var(--muted); font-size: 13px; margin-top: 18px; max-width: 900px; }
+  footer li { margin-bottom: 4px; }
+
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+    .profile { grid-template-columns: 1fr; }
+    .coverage { margin-left: 0; width: 100%; }
+  }
+  .src { color: var(--muted); font-size: 12px; margin-top: 22px; }
+  .src a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Price vs weather</h1>
+    <a href="{{ url_for('index') }}">← Prices</a>
+  </header>
+  <p class="sub">
+    Every hourly price is compared with its <b>normal</b> price: the same hour of day, on the same kind of day
+    (weekday or weekend), within ±14 days. That removes season and time of day, so what's left is mostly weather,
+    plus things like outages. Negative numbers mean <b style="color:#5fb6c7">cheaper than normal</b>, in {{ unit }}.
+  </p>
+
+  <div class="controls">
+    <div class="seg" id="areas">
+      {% for a, c in areas.items() %}<button data-area="{{ a }}" style="--c: {{ c }}"><span class="dot"></span>{{ a }}</button>{% endfor %}
+    </div>
+    <div class="seg" id="periods">
+      <button data-days="30">30 days</button>
+      <button data-days="90">90 days</button>
+      <button data-days="365">1 year</button>
+      <button data-days="0">All</button>
+    </div>
+    <span class="coverage" id="coverage"></span>
+  </div>
+
+  <h2>Weather in the cheapest and priciest hours</h2>
+  <p class="sub" style="margin-bottom:10px">The 10 % of hours furthest below and above normal, compared with all hours.</p>
+  <div class="profile" id="profile"></div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Wind rose · 100 m</h2>
+      <p class="note">Direction the wind blows <i>from</i> × speed. Rings go from calm (centre) to ≥ 13 m/s (edge). Hover a cell for details.</p>
+      <div class="card rose-wrap">
+        <svg id="rose" viewBox="-200 -200 400 400" role="img" aria-label="Wind rose of price anomaly"></svg>
+        <div class="legend">
+          <div>Price vs normal</div>
+          <div class="bar"></div>
+          <div class="ends"><span id="lgLo"></span><span>0</span><span id="lgHi"></span></div>
+          <div class="faint"><span></span> fewer than <b id="lgMin"></b>&nbsp;hours</div>
+          <div class="faint"><span style="background:#cfcfcf"></span> no data</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Wind speed · 100 m</h2>
+      <p class="note">All directions. Turbines start around 3 m/s and reach full output around 12 m/s.</p>
+      <div class="card"><div class="chart"><canvas id="speedChart"></canvas></div></div>
+    </section>
+
+    <section class="panel">
+      <h2>Temperature vs normal</h2>
+      <p class="note">How much colder or warmer than usual for that hour and time of year. Heating demand drives this.</p>
+      <div class="card"><div class="chart"><canvas id="tempChart"></canvas></div></div>
+    </section>
+
+    <section class="panel">
+      <h2>Sunshine by season</h2>
+      <p class="note">Daily sunshine as a share of daylight, against that day's average price vs normal. Seasons without data are hidden.</p>
+      <div class="card"><div class="chart"><canvas id="sunChart"></canvas></div></div>
+    </section>
+  </div>
+
+  <h2 style="margin-top:26px">Market drivers</h2>
+  <p class="sub" style="margin-bottom:10px">From ENTSO-E: prices, flows, generation and outages, grouped the same way against the price vs normal.</p>
+  <div class="grid" id="drivers">
+    <section class="panel">
+      <h2>Germany vs its normal</h2>
+      <p class="note">How far Germany's own price was from <i>its</i> normal for that hour. Shows how much of a German price swing reaches this area.</p>
+      <div class="card"><div class="chart"><canvas id="deChart"></canvas></div></div>
+    </section>
+    <section class="panel">
+      <h2>Net export</h2>
+      <p class="note">MW leaving this area across its cables minus MW coming in. Each group holds about a fifth of the hours.</p>
+      <div class="card"><div class="chart"><canvas id="expChart"></canvas></div></div>
+    </section>
+    <section class="panel">
+      <h2>Swedish wind output</h2>
+      <p class="note">Actual wind generation, SE1–SE4 together, in MW. Each group holds about a fifth of the hours.</p>
+      <div class="card"><div class="chart"><canvas id="windGenChart"></canvas></div></div>
+    </section>
+    <section class="panel">
+      <h2>Nuclear offline</h2>
+      <p class="note">Swedish nuclear capacity unavailable (planned or forced), from outage reports, in MW. Outages lasting weeks partly shift the ±14-day normal itself, so this mostly shows the effect of shorter ones.</p>
+      <div class="card"><div class="chart"><canvas id="nucChart"></canvas></div></div>
+    </section>
+    <section class="panel" style="grid-column: 1 / -1">
+      <h2>Hydro reservoirs</h2>
+      <p class="note">Weekly filling in Sweden and Norway, TWh. Low reservoirs keep the whole Nordic price level up for months.</p>
+      <div class="card"><div class="chart" style="min-height:260px"><canvas id="resChart"></canvas></div></div>
+    </section>
+  </div>
+  <p class="sub" id="noDrivers" style="display:none">No ENTSO-E data yet – start the ENTSO-E retriever with your token.</p>
+
+  <footer>
+    <ul>
+      <li>Weather is an average of a few points per area (wind farm regions and cities). It's observed/reanalysis data, not the forecast the market saw when prices were set the day before.</li>
+      <li>Bars and cells based on few hours are shown faded. Hover for the hour count and standard error (±). With only a few months of data, expect the picture to change.</li>
+      <li>Grouping shows association, not cause. Windy weather is often also mild weather, so the wind and temperature results overlap.</li>
+    </ul>
+  </footer>
+  <p class="src"><a href="https://github.com/lyzio/Elpris">Elpris</a> · open source under AGPL-3.0 · data: Nord Pool, ENTSO-E, Open-Meteo, ECB</p>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const UNIT = {{ unit|tojson }};
+const AREAS = {{ areas|tojson }};
+const params = new URLSearchParams(location.search);
+const state = {
+  area: AREAS[params.get("area")] ? params.get("area") : Object.keys(AREAS)[0],
+  days: ["30", "90", "365", "0"].includes(params.get("days")) ? params.get("days") : "0",
+};
+const charts = {};
+const fmt = (v, d = 1) => v == null ? "–" : v.toLocaleString("sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const mw = v => v == null ? "–" : Math.round(v).toLocaleString("sv-SE").replace("-", "−");
+const signed = (v, d = 1) => v == null ? "–" : (v > 0 ? "+" : "") + fmt(v, d);
+const CHEAP = [31, 122, 140], DEAR = [192, 57, 43], MID = [246, 246, 246];
+
+function colorFor(v, max) {
+  if (v == null) return "#cfcfcf";
+  const t = Math.max(-1, Math.min(1, v / (max || 1)));
+  const end = t < 0 ? CHEAP : DEAR, k = Math.abs(t);
+  const c = MID.map((m, i) => Math.round(m + (end[i] - m) * k));
+  return `rgb(${c})`;
+}
+
+function tipShow(ev, html) {
+  const t = document.getElementById("tip");
+  t.innerHTML = html; t.style.display = "block";
+  t.style.left = Math.min(ev.clientX + 12, innerWidth - t.offsetWidth - 8) + "px";
+  t.style.top = (ev.clientY + 12) + "px";
+}
+const tipHide = () => document.getElementById("tip").style.display = "none";
+
+function cellText(c) {
+  return c.n ? `${signed(c.mean, 2)} ${UNIT}${c.se != null ? ` ± ${fmt(c.se, 2)}` : ""} · ${c.n} h` : "no data";
+}
+
+function drawRose(d) {
+  const svg = document.getElementById("rose");
+  const rings = d.speed_bins.length, R0 = 18, R = 170, step = (R - R0) / rings;
+  const max = Math.max(1, ...d.rose.flat().filter(c => c.ok).map(c => Math.abs(c.mean)));
+  document.getElementById("lgLo").textContent = signed(-max, 0);
+  document.getElementById("lgHi").textContent = signed(max, 0);
+  document.getElementById("lgMin").textContent = d.min_cell;
+  const rad = deg => (deg - 90) * Math.PI / 180;
+  const pt = (r, deg) => `${(r * Math.cos(rad(deg))).toFixed(2)} ${(r * Math.sin(rad(deg))).toFixed(2)}`;
+  let out = `<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="5" height="5" fill="#e9e9e9"/><rect width="2" height="5" fill="#bbb"/></pattern></defs>`;
+  d.rose.forEach((row, s) => {
+    const a0 = s * 45 - 22.5, a1 = s * 45 + 22.5;
+    row.forEach((c, b) => {
+      const r0 = R0 + b * step, r1 = r0 + step;
+      const path = `M ${pt(r0, a0)} A ${r0} ${r0} 0 0 1 ${pt(r0, a1)} L ${pt(r1, a1)} A ${r1} ${r1} 0 0 0 ${pt(r1, a0)} Z`;
+      const fill = !c.n ? "#cfcfcf" : c.ok ? colorFor(c.mean, max) : "url(#hatch)";
+      out += `<path class="cell" d="${path}" fill="${fill}" data-s="${s}" data-b="${b}"/>`;
+    });
+  });
+  out += `<circle r="${R0}" fill="#e1e1e1" stroke="#bbb"/>`;
+  d.sectors.forEach((name, s) => {
+    const [x, y] = pt(R + 16, s * 45).split(" ");
+    out += `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="#2b2b2b">${name}</text>`;
+  });
+  [1, rings].forEach(i => {
+    const [x, y] = pt(R0 + i * step - step / 2, 112.5).split(" ");
+    out += `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="9" fill="#2b2b2b" opacity=".75" pointer-events="none">${d.speed_bins[i - 1]}</text>`;
+  });
+  svg.innerHTML = out;
+  svg.querySelectorAll("path.cell").forEach(p => {
+    const s = +p.dataset.s, b = +p.dataset.b, c = d.rose[s][b];
+    p.onmousemove = ev => tipShow(ev, `<b>From ${d.sectors[s]}, ${d.speed_bins[b]}</b><br>${cellText(c)}`);
+    p.onmouseleave = tipHide;
+  });
+}
+
+function barChart(id, labels, datasets, xTitle) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), {
+    type: "bar",
+    data: { labels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      plugins: {
+        legend: { display: datasets.length > 1, labels: { color: "#2b2b2b", boxWidth: 12 } },
+        tooltip: { callbacks: { label: it => ` ${it.dataset.label ? it.dataset.label + ": " : ""}${cellText(it.dataset.cells[it.dataIndex])}` } },
+      },
+      scales: {
+        x: { title: { display: !!xTitle, text: xTitle, color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { display: false } },
+        y: { title: { display: true, text: `vs normal, ${UNIT}`, color: "#2b2b2b" }, ticks: { color: "#2b2b2b" },
+             grid: { color: c => c.tick.value === 0 ? "#555" : "rgba(0,0,0,.1)" } },
+      },
+    },
+  });
+}
+
+function signedBars(cells, label) {
+  return {
+    label, cells, data: cells.map(c => c.mean),
+    backgroundColor: cells.map(c => !c.n ? "#ccc" : (c.mean < 0 ? "rgba(31,122,140," : "rgba(192,57,43,") + (c.ok ? ".9)" : ".3)")),
+    borderColor: "rgba(0,0,0,.35)", borderWidth: 1, borderRadius: 3,
+  };
+}
+
+const SEASON_COLORS = { Winter: "#5B7DB1", Spring: "#8FB9A8", Summer: "#E8B04B", Autumn: "#C8775B" };
+
+function drawProfile(d) {
+  const p = d.profile, box = document.getElementById("profile");
+  const card = (cls, title, x) => `
+    <div class="pcard ${cls}">
+      <div class="head">${title} <small>${x.n.toLocaleString("sv-SE")} h</small></div>
+      <dl>
+        <dt>Price vs normal</dt><dd>${signed(x.anomaly, 1)} ${UNIT}</dd>
+        <dt>Wind 100 m</dt><dd>${fmt(x.ws100)} m/s</dd>
+        <dt>Most common direction</dt><dd>${x.top_sector ?? "–"} ${x.top_sector_share != null ? `(${Math.round(x.top_sector_share * 100)} %)` : ""}</dd>
+        <dt>Temperature</dt><dd>${fmt(x.temp)} °C</dd>
+        <dt>vs normal</dt><dd>${signed(x.temp_dev)} °C</dd>
+        <dt>Sunshine (of daylight)</dt><dd>${x.sun_frac == null ? "–" : Math.round(x.sun_frac * 100) + " %"}</dd>
+        ${x.de_dev != null ? `<dt>Germany vs normal</dt><dd>${signed(x.de_dev)} ${UNIT}</dd>` : ""}
+        ${x.net_export != null ? `<dt>Net export</dt><dd>${mw(x.net_export)} MW</dd>` : ""}
+        ${x.wind_mw != null ? `<dt>Swedish wind output</dt><dd>${mw(x.wind_mw)} MW</dd>` : ""}
+        ${x.nuclear_off != null ? `<dt>Nuclear offline</dt><dd>${mw(x.nuclear_off)} MW</dd>` : ""}
+      </dl>
+    </div>`;
+  box.innerHTML = card("cheap", "Cheapest 10 %", p.cheapest) + card("all", "All hours", p.all) + card("dear", "Priciest 10 %", p.priciest);
+}
+
+function render(d) {
+  document.getElementById("coverage").textContent = d.hours
+    ? `${d.first} → ${d.last} · ${d.hours.toLocaleString("sv-SE")} h · avg ${fmt(d.avg_price, 1)} ${UNIT}`
+    : "no data";
+  if (!d.hours || !d.has_weather) {
+    document.getElementById("profile").innerHTML = `<div class="pcard all empty" style="grid-column:1/-1">${
+      !d.hours ? "No prices in this period yet." : "No weather data yet – waiting for the weather retriever."}</div>`;
+  } else drawProfile(d);
+  drawRose(d);
+  barChart("speedChart", d.speed_bins, [signedBars(d.speed, "")], "wind speed at 100 m");
+  barChart("tempChart", d.temp_bins, [signedBars(d.temp, "")], "temperature vs normal");
+  const seasons = d.seasons.filter(s => d.sun[s].some(c => c.n));
+  barChart("sunChart", d.sun_bins, seasons.map(s => ({
+    label: s, cells: d.sun[s], data: d.sun[s].map(c => c.mean),
+    backgroundColor: d.sun[s].map(c => c.ok ? SEASON_COLORS[s] : SEASON_COLORS[s] + "55"),
+    borderColor: "rgba(0,0,0,.35)", borderWidth: 1, borderRadius: 3,
+  })), "sunshine, share of daylight");
+  drawDrivers(d.drivers || {});
+}
+
+function drawDrivers(dr) {
+  const on = !!dr.available;
+  document.getElementById("drivers").style.display = on ? "" : "none";
+  document.getElementById("noDrivers").style.display = on ? "none" : "";
+  if (!on) return;
+  barChart("deChart", dr.de.bins, [signedBars(dr.de.cells, "")], `Germany vs its normal, ${UNIT}`);
+  barChart("expChart", dr.export.bins, [signedBars(dr.export.cells, "")], "net export, MW (negative = import)");
+  barChart("windGenChart", dr.wind.bins, [signedBars(dr.wind.cells, "")], "wind generation, MW");
+  barChart("nucChart", dr.nuclear.bins, [signedBars(dr.nuclear.cells, "")], "nuclear offline, MW");
+  const res = dr.reservoir || {};
+  if (charts.resChart) charts.resChart.destroy();
+  const RC = { SE: "#5B7DB1", NO: "#C8775B" };
+  const labels = [...new Set(Object.values(res).flat().map(p => p[0]))].sort();
+  charts.resChart = new Chart(document.getElementById("resChart"), {
+    type: "line",
+    data: { labels, datasets: Object.entries(res).map(([c, pts]) => {
+      const m = Object.fromEntries(pts);
+      return { label: c === "SE" ? "Sweden" : c === "NO" ? "Norway" : c, data: labels.map(l => m[l] ?? null), spanGaps: true,
+               borderColor: RC[c] || "#333", backgroundColor: RC[c] || "#333", borderWidth: 2.5, pointRadius: 0, tension: .2 };
+    }) },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { labels: { color: "#2b2b2b", boxWidth: 12 } },
+                 tooltip: { callbacks: { label: it => ` ${it.dataset.label}: ${fmt(it.parsed.y)} TWh` } } },
+      scales: {
+        x: { ticks: { color: "#2b2b2b", maxTicksLimit: 12, maxRotation: 0 }, grid: { display: false } },
+        y: { title: { display: true, text: "TWh", color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
+      },
+    },
+  });
+}
+
+function sync() {
+  document.querySelectorAll("#areas button").forEach(b => b.classList.toggle("active", b.dataset.area === state.area));
+  document.querySelectorAll("#periods button").forEach(b => b.classList.toggle("active", b.dataset.days === state.days));
+  history.replaceState(null, "", "?" + new URLSearchParams(state));
+}
+
+async function load() {
+  sync();
+  try {
+    const r = await fetch(`api/analysis?area=${state.area}&days=${state.days}`);
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+  } catch (e) {
+    document.getElementById("coverage").textContent = "Could not load analysis (" + e.message + ")";
+  }
+}
+
+document.querySelectorAll("#areas button").forEach(b => b.onclick = () => { state.area = b.dataset.area; load(); });
+document.querySelectorAll("#periods button").forEach(b => b.onclick = () => { state.days = b.dataset.days; load(); });
+load();
+</script>
+</body>
+</html>

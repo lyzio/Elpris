@@ -1,0 +1,51 @@
+import importlib
+
+import pytest
+
+
+@pytest.fixture()
+def client(conn, monkeypatch):
+    monkeypatch.setenv("CHARGING_PIN", "123456")
+    monkeypatch.setenv("COOKIE_SECURE", "0")
+    import charging_web
+    importlib.reload(charging_web)
+    import app as app_module
+    importlib.reload(app_module)
+    return app_module.app.test_client()
+
+
+H = {"X-Elpris": "1"}
+
+
+def login(c, pin="123456"):
+    return c.post("/charging/login", json={"pin": pin}, headers=H)
+
+
+def test_public_pages(client):
+    for url in ("/", "/analysis", "/api/prices?view=daily", "/api/analysis?area=SE3", "/healthz"):
+        assert client.get(url).status_code == 200, url
+
+
+def test_pin_lockout_and_csrf(client):
+    assert client.get("/charging/api/chargers").status_code == 401
+    assert client.post("/charging/login", json={"pin": "123456"}).status_code == 403   # no CSRF header
+    for _ in range(5):
+        assert login(client, "000000").status_code == 401
+    assert login(client).status_code == 429                                           # locked, even with the right PIN
+
+
+def test_chargers_and_rules(client):
+    assert login(client).status_code == 200
+    first = client.get("/charging/api/chargers").get_json()["chargers"]
+    assert len(first) == 1
+    cid = client.post("/charging/api/chargers", json={"name": "Cabin", "copy_from": first[0]["id"]}, headers=H).get_json()["id"]
+    assert client.put(f"/charging/api/c/{cid}", json={"area": "SE1", "vat": 25}, headers=H).get_json()["charger"]["area"] == "SE1"
+    assert client.put(f"/charging/api/c/{cid}", json={"area": "XX"}, headers=H).status_code == 400
+    rid = client.post(f"/charging/api/c/{cid}/rules", json={"trigger": "published"}, headers=H).get_json()["id"]
+    assert [r["id"] for r in client.get(f"/charging/api/c/{cid}/rules").get_json()["rules"]] == [rid]
+    assert client.get(f"/charging/api/c/{first[0]['id']}/rules").get_json()["rules"] == []
+    # a rule can't be reached through another charger
+    assert client.delete(f"/charging/api/c/{first[0]['id']}/rules/{rid}", headers=H).status_code == 404
+    assert client.delete(f"/charging/api/c/{cid}", headers=H).status_code == 200
+    assert client.delete(f"/charging/api/c/{first[0]['id']}", headers=H).status_code == 400      # last one stays
+    assert client.get("/ladd").status_code == 301

@@ -1,0 +1,5 @@
+# Example Caddy site. Caddy sets X-Forwarded-For, which Elpris uses for the PIN lockout.
+elpris.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8095
+}

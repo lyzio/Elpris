@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elpris</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<style>
+  :root {
+    --bg: #1E272E;
+    --title: #F53B57;
+    --chart-bg: #e1e1e1;
+    --panel: #26323a;
+    --line: #34434d;
+    --text: #d2dae2;
+    --muted: #8d9aa5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "IBM Plex Sans", system-ui, sans-serif;
+  }
+  main { max-width: 1200px; margin: 0 auto; padding: 28px 16px 40px; }
+  h1 { color: var(--title); font-weight: 600; font-size: 28px; margin: 0; letter-spacing: -.01em; }
+  header.top { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  header.top a { color: var(--muted); text-decoration: none; border-bottom: 1px solid var(--line); }
+  header.top a:hover { color: var(--text); }
+  h2 { color: var(--title); font-weight: 500; font-size: 15px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .08em; }
+  .sub { color: var(--muted); margin: 2px 0 24px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500;
+    padding: 6px 14px; border-radius: 6px; cursor: pointer;
+  }
+  .seg button.active { background: var(--title); color: #fff; }
+  .nav { display: inline-flex; gap: 6px; align-items: center; }
+  .nav button, .nav input, .toggle {
+    background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    font: inherit; border-radius: 8px; padding: 6px 10px; cursor: pointer;
+  }
+  .nav input { color-scheme: dark; cursor: text; }
+  .toggle { display: inline-flex; gap: 6px; align-items: center; user-select: none; }
+  .toggle input { accent-color: var(--title); margin: 0; }
+  .range { color: var(--muted); font-size: 13px; margin-left: auto; }
+
+  .areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .area {
+    display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--c);
+    border-radius: 8px; padding: 10px 12px; color: var(--text); font: inherit;
+  }
+  .area.off { opacity: .4; }
+  .area .name { font-weight: 600; }
+  .area .val { font-family: "IBM Plex Mono", monospace; font-size: 20px; color: #fff; }
+  .area .val small { font-family: "IBM Plex Sans", sans-serif; font-size: 12px; color: var(--muted); }
+  .area .mm { font-size: 12px; color: var(--muted); }
+  .nbline { display: none; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin: -4px 0 14px; }
+  .nbline.show { display: flex; }
+  .nbline b { font-family: "IBM Plex Mono", monospace; font-weight: 500; color: #fff; }
+  .nbline i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+  .area .wr { font-size: 12px; color: var(--text); display: none; }
+  body.wind-on .area .wr.w, body.sun-on .area .wr.s { display: block; }
+  .area .wr b { font-family: "IBM Plex Mono", monospace; font-weight: 500; }
+
+  .chart-card { background: var(--chart-bg); border-radius: 10px; padding: 16px; position: relative; }
+  .chart-wrap { position: relative; height: 460px; }
+  .empty {
+    position: absolute; inset: 0; display: none; place-items: center; text-align: center;
+    color: #444; font-weight: 500; padding: 20px;
+  }
+  .empty.show { display: grid; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 14px; }
+
+  @media (max-width: 640px) {
+    h1 { font-size: 22px; }
+    .range { margin-left: 0; width: 100%; }
+    .chart-wrap { height: 360px; }
+    .seg button { padding: 6px 10px; }
+  }
+  .src { color: var(--muted); font-size: 12px; margin-top: 22px; }
+  .src a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>Elpris</h1>
+    <a href="{{ url_for('analysis_page') }}">Price vs weather →</a>
+  </header>
+  <p class="sub">Day-ahead prices for {{ areas|join(', ') }} · {{ unit }} excl. VAT and fees</p>
+
+  <div class="controls">
+    <div class="seg" id="views">
+      <button data-view="hourly">Hourly</button>
+      <button data-view="daily">Daily</button>
+      <button data-view="weekly">Weekly</button>
+      <button data-view="monthly">Monthly</button>
+    </div>
+    <div class="nav">
+      <button id="prev" aria-label="Previous">‹</button>
+      <input type="date" id="date">
+      <button id="next" aria-label="Next">›</button>
+      <button id="today">Today</button>
+    </div>
+    <label class="toggle" id="quarterToggle"><input type="checkbox" id="quarter"> 15 min</label>
+    <label class="toggle" id="bandToggle"><input type="checkbox" id="band"> Min/max range</label>
+    <label class="toggle" id="windToggle"><input type="checkbox" id="wind"> Wind</label>
+    <label class="toggle" id="sunToggle"><input type="checkbox" id="sun"> Sun</label>
+    <label class="toggle" id="nbToggle" title="Day-ahead prices in neighbouring zones (ENTSO-E, converted with the ECB rate)"><input type="checkbox" id="nb"> Neighbours</label>
+    <span class="range" id="range"></span>
+  </div>
+
+  <h2 id="statsTitle">Average</h2>
+  <div class="areas" id="areas"></div>
+  <div class="nbline" id="nbline"></div>
+
+  <div class="chart-card">
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+      <div class="empty" id="empty">No data stored for this period yet.<br>The retriever backfills about one week of history per hour.</div>
+    </div>
+  </div>
+
+  <footer id="status">&nbsp;</footer>
+  <p class="src"><a href="https://github.com/lyzio/Elpris">Elpris</a> · open source under AGPL-3.0 · data: Nord Pool, ENTSO-E, Open-Meteo, ECB</p>
+</main>
+
+<script>
+const AREAS = {{ areas|tojson }};
+const UNIT = {{ unit|tojson }};
+const TZ = "Europe/Stockholm";
+
+const todayISO = () => new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(new Date());
+const params = new URLSearchParams(location.search);
+const state = {
+  view: ["hourly", "daily", "weekly", "monthly"].includes(params.get("view")) ? params.get("view") : "hourly",
+  date: /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") || "") ? params.get("date") : todayISO(),
+  quarter: params.get("q") === "1",
+  band: params.get("band") === "1",
+  wind: params.get("wind") === "1",
+  sun: params.get("sun") === "1",
+  nb: params.get("nb") === "1",
+  hidden: new Set(),
+};
+
+let chart = null;
+let current = null;
+
+const fmt = v => v == null ? "–" : v.toLocaleString("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const alpha = (hex, a) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+function shiftDate(iso, view, dir) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (view === "hourly") dt.setUTCDate(dt.getUTCDate() + dir);
+  else if (view === "daily") dt.setUTCDate(dt.getUTCDate() + 30 * dir);
+  else if (view === "weekly") dt.setUTCDate(dt.getUTCDate() + 84 * dir);
+  else { dt.setUTCDate(1); dt.setUTCMonth(dt.getUTCMonth() + 12 * dir); }
+  return dt.toISOString().slice(0, 10);
+}
+
+function syncUrl() {
+  const p = new URLSearchParams({ view: state.view, date: state.date });
+  if (state.quarter) p.set("q", "1");
+  if (state.band) p.set("band", "1");
+  if (state.wind) p.set("wind", "1");
+  if (state.sun) p.set("sun", "1");
+  if (state.nb) p.set("nb", "1");
+  history.replaceState(null, "", "?" + p);
+}
+
+function syncControls() {
+  document.querySelectorAll("#views button").forEach(b => b.classList.toggle("active", b.dataset.view === state.view));
+  document.getElementById("date").value = state.date;
+  document.getElementById("quarter").checked = state.quarter;
+  document.getElementById("band").checked = state.band;
+  document.getElementById("wind").checked = state.wind;
+  document.body.classList.toggle("wind-on", state.wind);
+  document.getElementById("sun").checked = state.sun;
+  document.getElementById("nb").checked = state.nb;
+  document.body.classList.toggle("sun-on", state.sun);
+  document.getElementById("quarterToggle").style.display = state.view === "hourly" ? "" : "none";
+  document.getElementById("bandToggle").style.display = state.view === "hourly" ? "none" : "";
+}
+
+// Soft shadow under average lines so pale area colours (SE2) stay visible on the light chart.
+const lineShadow = {
+  id: "lineShadow",
+  beforeDatasetDraw(c, { index }) {
+    if (!["avg", "wind"].includes(c.data.datasets[index].role)) return;
+    c.ctx.save();
+    c.ctx.shadowColor = "rgba(0,0,0,.55)";
+    c.ctx.shadowBlur = 3;
+    c.ctx.shadowOffsetY = 1;
+  },
+  afterDatasetDraw(c, { index }) {
+    if (["avg", "wind"].includes(c.data.datasets[index].role)) c.ctx.restore();
+  },
+};
+
+// Arrow marker per colour; rotated per point so it points the way the wind blows (dir + 180).
+const arrowCache = {};
+function arrow(color) {
+  if (arrowCache[color]) return arrowCache[color];
+  const c = document.createElement("canvas"), s = 18;
+  c.width = c.height = s;
+  const g = c.getContext("2d");
+  g.translate(s / 2, s / 2);
+  g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 4); g.lineTo(0, 1.5); g.lineTo(-5, 4); g.closePath();
+  g.fillStyle = color; g.strokeStyle = "rgba(0,0,0,.7)"; g.lineWidth = 1.2;
+  g.fill(); g.stroke();
+  return (arrowCache[color] = c);
+}
+const compass = d => d == null ? "" : ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
+
+function windDatasets(data) {
+  const ds = [];
+  if (!state.wind || !data.has_wind) return ds;
+  const many = data.labels.length > 40;
+  for (const [area, a] of Object.entries(data.areas)) {
+    ds.push({
+      type: "line", label: area + " wind", area, role: "wind", yAxisID: "y2", data: a.wind_speed,
+      borderColor: a.color, borderWidth: 2, borderDash: [6, 4], tension: .3, spanGaps: true,
+      pointStyle: arrow(a.color), pointRadius: many ? 0 : 9, pointHoverRadius: 11,
+      rotation: ctx => ((a.wind_dir[ctx.dataIndex] ?? 0) + 180) % 360,
+      order: -1,
+    });
+  }
+  return ds;
+}
+
+const NB_STYLE = {
+  DE_LU: { color: "#1E272E", dash: [] },
+  PL: { color: "#6D4C9F", dash: [8, 4] },
+  LT: { color: "#5a6b75", dash: [2, 3] },
+  DK2: { color: "#B35C00", dash: [10, 3, 2, 3] },
+};
+function nbDatasets(data) {
+  if (!state.nb || !data.neighbours) return [];
+  return Object.entries(data.neighbours).map(([zone, n]) => ({
+    type: "line", label: n.name, role: "nb", zone, data: n.avg,
+    borderColor: NB_STYLE[zone]?.color || "#333", backgroundColor: NB_STYLE[zone]?.color || "#333",
+    borderDash: NB_STYLE[zone]?.dash || [], borderWidth: 2.5, tension: .25, spanGaps: false,
+    pointRadius: data.labels.length > 40 ? 0 : 2.5, order: -3,
+  }));
+}
+
+function sunDatasets(data) {
+  if (!state.sun || !data.has_sun) return [];
+  return Object.entries(data.areas).map(([area, a]) => ({
+    type: "line", label: area + " sun", area, role: "sun", yAxisID: "y3", data: a.sun,
+    borderColor: a.color, backgroundColor: a.color, borderWidth: 2.5, borderDash: [1, 4], borderCapStyle: "round",
+    tension: .3, spanGaps: true, pointStyle: "star", pointRadius: data.labels.length > 40 ? 0 : 5,
+    pointBorderColor: "rgba(0,0,0,.6)", order: -2,
+  }));
+}
+
+const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("sv-SE", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+
+// Hourly view: vertical sunrise/sunset markers per area.
+const sunMarks = {
+  id: "sunMarks",
+  afterDatasetsDraw(c) {
+    const d = current;
+    if (!d || !state.sun || !(d.view === "hourly" || d.view === "quarter")) return;
+    const x = c.scales.x, area = c.chartArea, ctx = c.ctx;
+    const step = d.view === "quarter" ? 900 : 3600;
+    const band = x.getPixelForValue(1) - x.getPixelForValue(0);
+    const x0 = x.getPixelForValue(0) - band / 2;
+    const t0 = Date.parse(d.start) / 1000;
+    Object.entries(d.areas).forEach(([name, a], i) => {
+      if (state.hidden.has(name) || !a.sun_info) return;
+      for (const [key, glyph] of [["sunrise", "\u2191"], ["sunset", "\u2193"]]) {
+        const ts = a.sun_info[key];
+        if (!ts) continue;
+        const px = x0 + (ts - t0) / step * band;
+        ctx.save();
+        ctx.strokeStyle = a.color; ctx.lineWidth = 2; ctx.setLineDash([3, 3]);
+        ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 2;
+        ctx.beginPath(); ctx.moveTo(px, area.top + 14 + i * 12); ctx.lineTo(px, area.bottom); ctx.stroke();
+        ctx.setLineDash([]); ctx.shadowBlur = 0;
+        ctx.fillStyle = "#1E272E"; ctx.font = "600 10px IBM Plex Sans, sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(`${name} ${glyph}${hhmm(ts)}`, px, area.top + 10 + i * 12);
+        ctx.restore();
+      }
+    });
+  },
+};
+
+function buildDatasets(data) {
+  const ds = [];
+  const hourly = data.view === "hourly" || data.view === "quarter";
+  for (const [area, a] of Object.entries(data.areas)) {
+    if (hourly) {
+      ds.push({
+        type: "bar", label: area, area, role: "price", data: a.avg,
+        backgroundColor: a.color, borderColor: "rgba(0,0,0,.35)", borderWidth: 1,
+        categoryPercentage: .85, barPercentage: .95,
+      });
+      continue;
+    }
+    if (state.band) {
+      ds.push({ type: "line", label: area + " min", area, role: "band", data: a.min,
+                borderWidth: 0, pointRadius: 0, pointHitRadius: 0, fill: false, spanGaps: false });
+      ds.push({ type: "line", label: area + " max", area, role: "band", data: a.max,
+                borderWidth: 0, pointRadius: 0, pointHitRadius: 0, fill: "-1",
+                backgroundColor: alpha(a.color, .28), spanGaps: false });
+    }
+    ds.push({
+      type: "line", label: area, area, role: "avg", data: a.avg,
+      borderColor: a.color, backgroundColor: a.color, borderWidth: 3, tension: .25,
+      pointRadius: 3, pointHoverRadius: 5, pointBorderColor: "rgba(0,0,0,.45)", pointBorderWidth: 1,
+      spanGaps: false,
+    });
+  }
+  return ds.concat(windDatasets(data), sunDatasets(data), nbDatasets(data));
+}
+
+function render(data) {
+  current = data;
+  const hourly = data.view === "hourly" || data.view === "quarter";
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById("chart"), {
+    data: { labels: data.labels, datasets: buildDatasets(data) },
+    plugins: [lineShadow, sunMarks],
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          filter: item => item.dataset.role !== "band",
+          callbacks: {
+            label: item => {
+              const area = item.dataset.area;
+              if (item.dataset.role === "nb") return ` ${item.dataset.label}: ${fmt(item.parsed.y)} ${UNIT}`;
+              if (item.dataset.role === "sun") return ` ${area} sun: ${item.parsed.y} ${data.sun_unit}`;
+              if (item.dataset.role === "wind") {
+                const d = data.areas[area].wind_dir[item.dataIndex];
+                return ` ${area} wind: ${fmt(item.parsed.y)} m/s from ${compass(d)} (${d}°)`;
+              }
+              let s = ` ${area}: ${fmt(item.parsed.y)} ${UNIT}`;
+              if (!hourly) {
+                const a = data.areas[area];
+                s += `  (${fmt(a.min[item.dataIndex])} – ${fmt(a.max[item.dataIndex])})`;
+              }
+              return s;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { color: "#2b2b2b", autoSkip: true, maxTicksLimit: data.view === "quarter" ? 24 : 31, maxRotation: 0 },
+          grid: { color: "rgba(0,0,0,.07)" },
+        },
+        y: {
+          title: { display: true, text: UNIT, color: "#2b2b2b" },
+          ticks: { color: "#2b2b2b" },
+          grid: { color: "rgba(0,0,0,.1)" },
+        },
+        y2: {
+          display: state.wind && data.has_wind, position: "right", beginAtZero: true,
+          title: { display: true, text: "wind m/s", color: "#2b2b2b" },
+          ticks: { color: "#2b2b2b" }, grid: { drawOnChartArea: false },
+        },
+        y3: {
+          display: state.sun && data.has_sun, position: "right", beginAtZero: true,
+          suggestedMax: hourly ? 60 : undefined, max: hourly ? 60 : undefined,
+          title: { display: true, text: "sun " + data.sun_unit, color: "#2b2b2b" },
+          ticks: { color: "#2b2b2b" }, grid: { drawOnChartArea: false },
+        },
+      },
+    },
+  });
+  applyHidden();
+  renderAreas(data);
+  renderNb(data);
+  document.getElementById("empty").classList.toggle("show", !data.has_data);
+
+  const s = new Date(data.start), e = new Date(new Date(data.end).getTime() - 1);
+  const f = d => d.toLocaleDateString("sv-SE", { timeZone: TZ });
+  document.getElementById("range").textContent = hourly ? f(s) : `${f(s)} → ${f(e)}`;
+  document.getElementById("statsTitle").textContent =
+    { hourly: "Day average", quarter: "Day average", daily: "30-day average", weekly: "12-week average", monthly: "12-month average" }[data.view];
+}
+
+function sunLine(a, data) {
+  const s = a.sun_info;
+  if (!s) return "sun: no data yet";
+  const hourly = data.view === "hourly" || data.view === "quarter";
+  const r = a.sun_r ? ` · r = <b>${a.sun_r.r.toFixed(2)}</b> <span style="color:var(--muted)">(${a.sun_r.n} ${a.sun_r.unit})</span>` : "";
+  if (hourly) {
+    const rs = s.sunrise ? `${hhmm(s.sunrise)}–${hhmm(s.sunset)}` : "no sunrise";
+    return `\u2600 ${rs} · ${fmt(s.sunshine_h)} h sun${r}`;
+  }
+  return `\u2600 ${fmt(s.sunshine_h)} h sun/day of ${fmt(s.daylight_h)} h${r}`;
+}
+
+function renderNb(data) {
+  const el = document.getElementById("nbline");
+  const nb = data && data.neighbours ? Object.entries(data.neighbours) : [];
+  el.classList.toggle("show", state.nb);
+  el.innerHTML = !nb.length ? "No neighbour prices yet – they come from the ENTSO-E retriever."
+    : nb.map(([z, n]) => `<span><i style="border-color:${z === "DE_LU" ? "#d2dae2" : NB_STYLE[z]?.color || "#999"};border-top-style:${(NB_STYLE[z]?.dash || []).length ? "dashed" : "solid"}"></i>${n.name} <b>${fmt(n.period_avg)}</b></span>`).join("")
+      + `<span>${UNIT}, same period</span>`;
+}
+
+function renderAreas(data) {
+  const box = document.getElementById("areas");
+  box.innerHTML = "";
+  for (const [area, a] of Object.entries(data.areas)) {
+    const b = document.createElement("button");
+    b.className = "area" + (state.hidden.has(area) ? " off" : "");
+    b.style.setProperty("--c", a.color);
+    b.title = "Show/hide " + area;
+    b.innerHTML = `<span class="name">${area}</span>
+      <span class="val">${fmt(a.period_avg)} <small>${UNIT}</small></span>
+      <span class="mm">min ${fmt(a.period_min)} · max ${fmt(a.period_max)}</span>
+      <span class="wr s" title="Sun at this area's point. r = correlation between price and sunshine (daylight hours in the hourly view, days otherwise)">${sunLine(a, data)}</span>
+      <span class="wr w" title="Pearson correlation between hourly price and wind speed in this period">${
+        a.wind_r ? `price vs wind r = <b>${a.wind_r.r.toFixed(2)}</b> <span style="color:var(--muted)">(${a.wind_r.n} h)</span>` : "price vs wind: not enough data"}</span>`;
+    b.onclick = () => {
+      state.hidden.has(area) ? state.hidden.delete(area) : state.hidden.add(area);
+      b.classList.toggle("off");
+      applyHidden();
+    };
+    box.appendChild(b);
+  }
+}
+
+function applyHidden() {
+  if (!chart) return;
+  chart.data.datasets.forEach((ds, i) => chart.setDatasetVisibility(i, !state.hidden.has(ds.area)));
+  chart.update("none");
+}
+
+async function load() {
+  syncControls();
+  syncUrl();
+  const view = state.view === "hourly" && state.quarter ? "quarter" : state.view;
+  try {
+    const r = await fetch(`api/prices?view=${view}&date=${state.date}`);
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+  } catch (err) {
+    document.getElementById("empty").textContent = "Could not load prices (" + err.message + ").";
+    document.getElementById("empty").classList.add("show");
+  }
+}
+
+async function loadStatus() {
+  try {
+    const s = await (await fetch("api/status")).json();
+    if (!s.prices) { document.getElementById("status").textContent = "Database is empty – waiting for the retriever."; return; }
+    const d = v => v.slice(0, 10);
+    let txt = `Stored ${d(s.first)} → ${d(s.last)} · ${s.prices.toLocaleString("sv-SE")} prices`;
+    if (s.last_fetch) txt += ` · last fetch ${s.last_fetch.date} (${s.last_fetch.status}) at ${s.last_fetch.at.slice(11, 16)}`;
+    document.getElementById("status").textContent = txt;
+  } catch { /* status is informational only */ }
+}
+
+document.querySelectorAll("#views button").forEach(b => b.onclick = () => { state.view = b.dataset.view; load(); });
+document.getElementById("prev").onclick = () => { state.date = shiftDate(state.date, state.view, -1); load(); };
+document.getElementById("next").onclick = () => { state.date = shiftDate(state.date, state.view, 1); load(); };
+document.getElementById("today").onclick = () => { state.date = todayISO(); load(); };
+document.getElementById("date").onchange = e => { if (e.target.value) { state.date = e.target.value; load(); } };
+document.getElementById("quarter").onchange = e => { state.quarter = e.target.checked; load(); };
+document.getElementById("nb").onchange = e => { state.nb = e.target.checked; if (current) render(current); syncUrl(); renderNb(current); };
+document.getElementById("sun").onchange = e => { state.sun = e.target.checked; syncControls(); if (current) render(current); syncUrl(); };
+document.getElementById("wind").onchange = e => { state.wind = e.target.checked; syncControls(); if (current) render(current); syncUrl(); };
+document.getElementById("band").onchange = e => { state.band = e.target.checked; if (current) render(current); syncUrl(); };
+
+load();
+loadStatus();
+setInterval(loadStatus, 5 * 60 * 1000);
+</script>
+</body>
+</html>

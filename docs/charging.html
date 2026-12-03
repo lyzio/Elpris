@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charging – Elpris</title>
+<meta name="description" content="The private charging-price page: chargers, total price and notification rules.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="index.html">Elpris</a><nav><a href="index.html">Overview</a><a href="setup.html">Setup</a><a href="charging.html" class="on">Charging</a><a href="analysis.html">Analysis</a><a href="data.html">Data sources</a><a href="https://github.com/lyzio/Elpris">GitHub</a></nav></div></header>
+<main>
+
+<h1>Charging page</h1>
+<p class="lead">At <code>/charging</code>, behind a 6-digit PIN. It shows what electricity actually costs you at each charger, and sends
+notifications when it's worth charging.</p>
+
+<figure><img src="img/charging.png" alt="Charging page with two chargers, price cards and a coloured bar chart"><figcaption>Two chargers, today's and tomorrow's total price coloured by your own thresholds.</figcaption></figure>
+
+<h2>Chargers</h2>
+<p>A charger is a place you charge with its own price setup: its bidding zone, fees, VAT, colour thresholds, notification recipients
+and rules. Add one with <b>+ Add charger</b>; you can copy the settings of the current one. Typical uses: home and a summer
+house in different zones, or a workplace charger with a different grid tariff.</p>
+
+<h2>Total price</h2>
+<p>Each 15-minute (or hourly) spot price is turned into what you pay per kWh:</p>
+<div class="formula">total = (spot + fees with VAT) × (1 + VAT) + fees after VAT</div>
+<p>Fees are listed in öre/kWh and each one is ticked as before or after VAT. Add your grid operator's transfer fee, energy tax,
+your retailer's markup and so on. The default is energy tax only, so <b>check your own bills</b>.
+The colours use your thresholds in kr/kWh: green below, white between, yellow above and red above the highest.</p>
+
+<h2>Notification rules</h2>
+<figure><img src="img/rules.png" alt="Rule list and rule editor with live preview"><figcaption>Rules for one charger. The editor previews the exact message with today's prices.</figcaption></figure>
+<table>
+<tr><th>Part</th><th>Options</th></tr>
+<tr><td>Trigger</td><td><b>At a set time</b> on chosen weekdays · <b>When tomorrow's prices are published</b> (around 13:00) ·
+  <b>When the current price crosses a limit</b> (sent once each time it crosses)</td></tr>
+<tr><td>What</td><td>Day average · lowest price · highest price · price right now · <b>cheapest charging window</b>: the cheapest N
+  hours in a row that finish before a set time, e.g. 4 h before 07:00</td></tr>
+<tr><td>For</td><td>Today or tomorrow</td></tr>
+<tr><td>Send</td><td>Always, or only if the value is below or above a limit (kr/kWh)</td></tr>
+<tr><td>Message</td><td>Leave empty for the default, or write your own with placeholders</td></tr>
+</table>
+<p>Placeholders: <code>{emoji}</code> (🟢⚪🟡🔴 by your thresholds), <code>{kr}</code>, <code>{ore}</code>, <code>{day}</code>,
+<code>{date}</code>, <code>{time}</code>, <code>{start}</code>, <code>{end}</code>, <code>{hours}</code>, <code>{area}</code>,
+<code>{charger}</code>. Example: <code>{emoji} {charger}: ladda {start}–{end}, {kr} kr/kWh</code>.</p>
+<p><b>Test</b> sends the rule's message right away, whatever the condition, marked with 🧪. Every send and failure is listed under
+<b>Recent sends</b>. If the server was down when a timed rule was due, it's skipped rather than sent hours late.</p>
+
+<h2>The PIN</h2>
+<ul>
+  <li>Set with <code>CHARGING_PIN</code> in <code>.env</code>. Changing it logs out every device.</li>
+  <li>After 5 wrong tries from one address the login locks for 15 minutes; after 30 wrong tries in total it locks for an hour.</li>
+  <li>A login lasts 30 days. Cookies are https-only, HttpOnly and SameSite=Strict.</li>
+  <li>A 6-digit PIN is meant to keep the page private, not to protect anything valuable. If the page is reachable from the
+    internet, consider an extra login in your reverse proxy as well.</li>
+</ul>
+
+</main>
+<footer>Elpris is free software under the <a href="https://github.com/lyzio/Elpris/blob/main/LICENSE">GNU AGPL-3.0</a>.
+Not affiliated with Nord Pool, ENTSO-E, Open-Meteo or the ECB. Screenshots show example data.</footer>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup – Elpris</title>
+<meta name="description" content="Install Elpris with Docker or Podman compose.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="in"><a class="brand" href="index.html">Elpris</a><nav><a href="index.html">Overview</a><a href="setup.html" class="on">Setup</a><a href="charging.html">Charging</a><a href="analysis.html">Analysis</a><a href="data.html">Data sources</a><a href="https://github.com/lyzio/Elpris">GitHub</a></nav></div></header>
+<main>
+
+<h1>Setup</h1>
+<p class="lead">Elpris runs as five small containers from one image, <code>ghcr.io/lyzio/elpris</code>, built for amd64 and arm64.</p>
+
+<h2>1. Get the files</h2>
+<pre><code>git clone https://github.com/lyzio/Elpris.git elpris && cd elpris
+cp .env.example .env
+chmod 600 .env</code></pre>
+
+<h2>2. Fill in .env</h2>
+<table>
+<tr><th>Variable</th><th>What</th></tr>
+<tr><td><code>ENTSOE_TOKEN</code></td><td>Free API token for the ENTSO-E Transparency Platform. Optional, but without it you get no neighbour prices,
+  flows, outages, reservoirs or price history beyond a few months. <a href="#entsoe">How to get one</a>.</td></tr>
+<tr><td><code>CHARGING_PIN</code></td><td>6-digit PIN for the private charging page. Leave empty to disable the page.</td></tr>
+<tr><td><code>APPRISE_URLS</code></td><td>Optional default notification recipients. Each charger can also set its own on the page.</td></tr>
+<tr><td><code>ELPRIS_BIND</code></td><td>Where the web app listens on the host. Default <code>127.0.0.1:8095</code>.</td></tr>
+<tr><td><code>AREAS</code>, <code>DEFAULT_AREA</code></td><td>Zones to show (default SE1–SE4) and the zone for new chargers.</td></tr>
+<tr><td><code>BACKFILL_DAYS</code></td><td>How far back to fetch history. Default 1095 (three years).</td></tr>
+<tr><td><code>COOKIE_SECURE</code></td><td>Login cookies are https-only. Set to <code>0</code> only for plain-http testing.</td></tr>
+<tr><td><code>NOTIFY_NETWORK</code></td><td>Only with <code>compose.network.yaml</code>: an existing network to join so the notifier can reach your notification service. See <a href="#signal">Signal</a>.</td></tr>
+</table>
+
+<h2>3. Start</h2>
+<pre><code>docker compose up -d                 # or: podman-compose up -d
+docker compose logs -f entsoe        # watch the history fill in</code></pre>
+<p>Check that ENTSO-E access works – it makes one small request of each kind and prints OK or FAIL:</p>
+<pre><code>docker compose exec entsoe python entsoe_retriever.py --probe</code></pre>
+
+<h2>4. Reverse proxy</h2>
+<p>Keep the app on <code>127.0.0.1</code> and put a proxy with https in front. With Caddy (see <code>Caddyfile.example</code>):</p>
+<pre><code>elpris.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8095
+}</code></pre>
+<p>The app trusts one proxy hop for <code>X-Forwarded-For</code>, which the PIN lockout uses. Don't publish port 8000 directly to the internet.</p>
+
+<h2 id="signal">Signal notifications</h2>
+<p>Notifications go through <a href="https://github.com/caronc/apprise">Apprise</a>, so Signal, Telegram, ntfy, e-mail, Discord and
+<a href="https://github.com/caronc/apprise/wiki">many more</a> work. For Signal, run
+<a href="https://github.com/bbernhard/signal-cli-rest-api">signal-cli-rest-api</a> and register a number with it. Then:</p>
+<ol>
+  <li>Find the network it's on: <code>docker inspect signal-api --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'</code></li>
+  <li>Put it in <code>.env</code> as <code>NOTIFY_NETWORK=…</code> (the same works for an Apprise API container's network).</li>
+  <li>Start with the override: <code>docker compose -f compose.yaml -f compose.network.yaml up -d</code></li>
+  <li>On the charging page, add a recipient such as <code>signal://signal-api:8080/+46XXXXXXXXX/+46YYYYYYYYY</code>
+    or <code>…/group.GROUPID</code>, and press <b>Send test message</b>.</li>
+</ol>
+
+<h2 id="entsoe">ENTSO-E token</h2>
+<ol>
+  <li>Register at <a href="https://transparency.entsoe.eu">transparency.entsoe.eu</a> and confirm your e-mail.</li>
+  <li>E-mail <code>transparency@entsoe.eu</code> with the subject <b>Restful API access</b> and your account's e-mail address in the body.</li>
+  <li>When they confirm (usually within a few working days), log in, open <b>My Account Settings</b> and generate a token.</li>
+  <li>Put it in <code>.env</code> as <code>ENTSOE_TOKEN</code> and restart: <code>docker compose up -d</code>.</li>
+</ol>
+
+<h2>Updating</h2>
+<pre><code>git pull
+docker compose pull && docker compose up -d</code></pre>
+<p>The database is upgraded automatically on start.</p>
+
+<h2>Podman notes</h2>
+<p>Works with rootless Podman and <code>podman-compose</code>. The containers run as root inside the container, which is your own user
+on the host with rootless Podman, so <code>./data</code> only needs to be writable by you.</p>
+
+<h2>Troubleshooting</h2>
+<table>
+<tr><th>Symptom</th><th>Check</th></tr>
+<tr><td>No prices at all</td><td><code>docker compose logs nordpool</code> – the Nord Pool endpoint is unofficial and can change.</td></tr>
+<tr><td>No neighbour prices or market drivers</td><td><code>--probe</code> above; a 401 means the token is wrong or not activated yet.</td></tr>
+<tr><td>Notifications fail</td><td>The <b>Recent sends</b> list on the charging page shows Apprise's error. Is the notifier on the right network (<code>NOTIFY_NETWORK</code>)?</td></tr>
+<tr><td>"Too many attempts" on the PIN page</td><td>Wait 15 minutes, or restart after deleting rows in the <code>auth_fail</code> table.</td></tr>
+</table>
+
+</main>
+<footer>Elpris is free software under the <a href="https://github.com/lyzio/Elpris/blob/main/LICENSE">GNU AGPL-3.0</a>.
+Not affiliated with Nord Pool, ENTSO-E, Open-Meteo or the ECB. Screenshots show example data.</footer>
+</body>
+</html>

@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Charging Price</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<style>
+  :root {
+    --bg: #1E272E; --title: #F53B57; --chart-bg: #e1e1e1; --panel: #26323a; --panel2: #2c3a43; --line: #34434d;
+    --text: #d2dae2; --muted: #8d9aa5;
+    --green: #2FA36B; --white: #f4f4f4; --yellow: #E9B824; --red: #D9443A;
+    --t-green: #5FD39A; --t-white: #ffffff; --t-yellow: #F5D14A; --t-red: #FF7B72;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "IBM Plex Sans", system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { color: var(--title); font-weight: 600; font-size: 28px; margin: 0; }
+  h2 { color: var(--title); font-weight: 500; font-size: 15px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .08em; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: -4px 0 18px; }
+  .tabs button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; font: inherit; font-weight: 500; cursor: pointer; }
+  .tabs button.active { background: var(--title); border-color: var(--title); color: #fff; }
+  .tabs button.add { color: var(--muted); border-style: dashed; }
+  .badge { font: 500 13px "IBM Plex Mono", monospace; background: var(--panel); border: 1px solid var(--line); padding: 2px 8px; border-radius: 6px; }
+  nav { margin-left: auto; display: flex; gap: 14px; }
+  nav a, nav button { color: var(--muted); text-decoration: none; border: 0; background: none; font: inherit; cursor: pointer; border-bottom: 1px solid var(--line); padding: 0; }
+  nav a:hover, nav button:hover { color: var(--text); }
+  section { margin-top: 26px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; border-left: 5px solid var(--lc, var(--line)); }
+  .stat .k { color: var(--muted); font-size: 13px; }
+  .stat .v { font: 500 26px "IBM Plex Mono", monospace; color: var(--tc, #fff); line-height: 1.2; margin: 2px 0; }
+  .stat .v small { font: 400 13px "IBM Plex Sans", sans-serif; color: var(--muted); }
+  .stat .s { font-size: 13px; color: var(--muted); }
+  .card { background: var(--chart-bg); border-radius: 10px; padding: 14px; position: relative; }
+  .chart { position: relative; height: 320px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+  .seg button { border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500; padding: 5px 12px; border-radius: 6px; cursor: pointer; }
+  .seg button.active { background: var(--title); color: #fff; }
+  .toggle { display: inline-flex; gap: 6px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .toggle input { accent-color: var(--title); margin: 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; border: 1px solid rgba(0,0,0,.3); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  input[type=text], input[type=number], input[type=time], select, textarea {
+    background: var(--bg); color: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; font: inherit; width: 100%; color-scheme: dark; }
+  textarea { font: 13px/1.4 "IBM Plex Mono", monospace; min-height: 70px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--title); }
+  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 7px 13px; font: inherit; font-weight: 500; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--title); border-color: var(--title); color: #fff; }
+  .btn.small { padding: 4px 9px; font-size: 13px; }
+  .btn.danger:hover { border-color: var(--red); color: var(--t-red); }
+  .rules { display: flex; flex-direction: column; gap: 8px; }
+  .rule { display: flex; gap: 12px; align-items: center; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; }
+  .rule.off { opacity: .55; }
+  .rule .body { flex: 1; min-width: 0; }
+  .rule .name { font-weight: 600; color: #fff; }
+  .rule .sum { font-size: 13px; color: var(--muted); }
+  .rule .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: var(--line); border-radius: 22px; cursor: pointer; transition: .15s; }
+  .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+  .switch input:checked + span { background: var(--title); }
+  .switch input:checked + span::before { transform: translateX(16px); }
+  .editor { display: none; margin-top: 12px; background: var(--panel2); border: 1px solid var(--title); border-radius: 10px; padding: 14px; }
+  .editor.show { display: block; }
+  .editor .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .editor .wide { grid-column: span 2; }
+  .editor .full { grid-column: 1 / -1; }
+  .days { display: flex; gap: 4px; flex-wrap: wrap; }
+  .days label { display: inline-flex; align-items: center; gap: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font-size: 13px; color: var(--text); cursor: pointer; }
+  .days input { accent-color: var(--title); margin: 0; }
+  .preview { margin-top: 10px; background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  .preview .k { color: var(--muted); font-size: 12px; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  td.ok { color: var(--t-green); } td.fail { color: var(--t-red); }
+  .fees td { padding: 4px 4px; }
+  .fees input[type=text], .fees input[type=number] { padding: 5px 7px; }
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #fff; color: #1E272E; padding: 9px 14px; border-radius: 8px; font-weight: 500;
+           box-shadow: 0 6px 20px rgba(0,0,0,.35); display: none; z-index: 20; max-width: calc(100% - 32px); }
+  .toast.err { background: #ffd9d6; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  code { font-family: "IBM Plex Mono", monospace; font-size: 12px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+  @media (max-width: 860px) {
+    .stats { grid-template-columns: 1fr 1fr; }
+    .grid2 { grid-template-columns: 1fr; }
+    .editor .grid { grid-template-columns: 1fr 1fr; }
+    nav { margin-left: 0; width: 100%; }
+    .rule { flex-wrap: wrap; }
+    .rule .acts { width: 100%; justify-content: flex-start; }
+  }
+  .src { color: var(--muted); font-size: 12px; margin-top: 22px; }
+  .src a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Charging price</h1>
+    <span class="badge" id="areaBadge"></span>
+    <nav>
+      <a href="{{ url_for('index') }}">Prices</a>
+      <a href="{{ url_for('analysis_page') }}">Analysis</a>
+      <button id="logout">Log out</button>
+    </nav>
+  </header>
+  <div class="tabs" id="tabs"></div>
+
+  <div class="stats" id="stats"></div>
+
+  <section>
+    <h2>Today and tomorrow</h2>
+    <div class="row">
+      <label class="toggle"><input type="checkbox" id="quarter"> 15 min</label>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="card"><div class="chart"><canvas id="dayChart"></canvas></div></div>
+    <p class="muted" style="margin-top:6px">Total price incl. fees and VAT, kr/kWh. Tomorrow's prices come around 13:00.</p>
+  </section>
+
+  <section>
+    <h2>History</h2>
+    <div class="row">
+      <div class="seg" id="histSeg">
+        <button data-days="30">30 days</button><button data-days="90">90 days</button>
+        <button data-days="365">1 year</button><button data-days="0">All</button>
+      </div>
+      <span class="muted" id="histInfo"></span>
+    </div>
+    <div class="card"><div class="chart" style="height:280px"><canvas id="histChart"></canvas></div></div>
+  </section>
+
+  <section>
+    <h2>Notifications</h2>
+    <div class="grid2">
+      <div class="panel">
+        <div style="font-weight:600;color:#fff;margin-bottom:6px">Recipients</div>
+        <textarea id="targets" placeholder="signal://signal-api:8080/+46701234567/group.XXXX"></textarea>
+        <div class="hint" id="envHint" style="display:none;color:var(--t-yellow)">Empty – using APPRISE_URLS from .env.</div>
+        <div class="hint">Apprise URLs, one per line. Signal via signal-cli-rest-api: <code>signal://signal-api:8080/&lt;from&gt;/&lt;to or group.id&gt;</code></div>
+        <div class="row" style="margin:10px 0 0">
+          <button class="btn primary" id="saveTargets">Save</button>
+          <button class="btn" id="testTargets">Send test message</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div style="font-weight:600;color:#fff;margin-bottom:6px">Recent sends</div>
+        <div style="max-height:190px;overflow:auto"><table id="log"><tbody></tbody></table></div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:14px">
+      <div class="row" style="justify-content:space-between">
+        <div style="font-weight:600;color:#fff">Rules</div>
+        <div class="presets" id="presets"></div>
+      </div>
+      <div class="rules" id="rules"></div>
+      <div class="editor" id="editor">
+        <div class="grid">
+          <label class="f wide">Name<input type="text" id="eName"></label>
+          <label class="f">Trigger
+            <select id="eTrigger">
+              <option value="time">At a set time</option>
+              <option value="published">When tomorrow's prices are published</option>
+              <option value="price">When the current price crosses a limit</option>
+            </select>
+          </label>
+          <label class="f" data-show="time">Time<input type="time" id="eTime" value="07:00"></label>
+          <div class="f full" data-show="time"><span>Days</span><div class="days" id="eDays"></div></div>
+          <label class="f" data-show="metric">What
+            <select id="eMetric">
+              <option value="avg">Day average</option>
+              <option value="min">Lowest price</option>
+              <option value="max">Highest price</option>
+              <option value="current">Price right now</option>
+              <option value="window">Cheapest charging window</option>
+            </select>
+          </label>
+          <label class="f" data-show="day">For
+            <select id="eDay"><option value="today">Today</option><option value="tomorrow">Tomorrow</option></select>
+          </label>
+          <label class="f" data-show="window">Hours to charge<input type="number" id="eHours" min="0.25" max="24" step="0.25" value="4"></label>
+          <label class="f" data-show="window">Done by<input type="time" id="eUntil" value="07:00"></label>
+          <label class="f">Send
+            <select id="eCond">
+              <option value="always">Always</option>
+              <option value="below">Only if below</option>
+              <option value="above">Only if above</option>
+            </select>
+          </label>
+          <label class="f" data-show="value">Limit, kr/kWh<input type="number" id="eValue" step="0.05" value="2.5"></label>
+          <label class="f full">Message <span id="eTplHint" class="hint" style="margin:0"></span>
+            <input type="text" id="eTemplate" placeholder="">
+          </label>
+        </div>
+        <div class="preview" id="ePreview"><span class="k">Preview</span><div>–</div></div>
+        <div class="row" style="margin:12px 0 0">
+          <button class="btn primary" id="eSave">Save rule</button>
+          <button class="btn" id="eCancel">Cancel</button>
+        </div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Message placeholders: <code>{emoji}</code> <code>{kr}</code> <code>{ore}</code> <code>{day}</code> <code>{date}</code>
+        <code>{time}</code> <code>{start}</code> <code>{end}</code> <code>{hours}</code> <code>{area}</code> <code>{charger}</code>.
+        "Test" sends the message now, whatever the condition. Timed rules that can't run within 2 hours (server down) are skipped, not sent late.
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Charger settings</h2>
+    <div class="grid2">
+      <div class="panel">
+        <table class="fees" id="fees"><thead><tr><th>Fee</th><th style="width:110px">öre/kWh</th><th style="width:60px">VAT</th><th style="width:30px"></th></tr></thead><tbody></tbody></table>
+        <div class="row" style="margin:8px 0 0"><button class="btn small" id="addFee">+ Add fee</button></div>
+        <div class="hint">Fees with VAT are added to the spot price before VAT; the rest are added after.</div>
+      </div>
+      <div class="panel">
+        <div class="grid2" style="gap:10px">
+          <label class="f" style="grid-column:1/-1">Charger name<input type="text" id="sName" maxlength="40"></label>
+          <label class="f">Price area<select id="sArea"></select></label>
+          <label class="f">VAT, %<input type="number" id="sVat" step="0.5"></label>
+          <label class="f" style="grid-column:1/-1">Notification title<input type="text" id="sTitle"></label>
+          <label class="f">🟢 Green below, kr<input type="number" id="tGreen" step="0.1"></label>
+          <label class="f">🟡 Yellow above, kr<input type="number" id="tYellow" step="0.1"></label>
+          <label class="f">🔴 Red above, kr<input type="number" id="tRed" step="0.1"></label>
+        </div>
+        <p class="muted" id="example" style="margin:10px 0"></p>
+        <div class="row" style="margin:0">
+          <button class="btn primary" id="saveSettings">Save settings</button>
+          <button class="btn danger" id="delCharger">Delete charger</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <p class="src"><a href="https://github.com/lyzio/Elpris">Elpris</a> · open source under AGPL-3.0 · data: Nord Pool, ENTSO-E, Open-Meteo, ECB</p>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const LEVEL = { green: "#2FA36B", white: "#f4f4f4", yellow: "#E9B824", red: "#D9443A" };
+const TLEVEL = { green: "var(--t-green)", white: "var(--t-white)", yellow: "var(--t-yellow)", red: "var(--t-red)" };
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const charts = {};
+let settings = null, presets = [], templates = {}, editing = null, chargerList = [], areas = [];
+let cid = null;
+const C = path => `/api/c/${cid}${path}`;
+const fmt = (v, d = 2) => v == null ? "–" : Number(v).toLocaleString("sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function api(path, opts = {}) {
+  const r = await fetch("{{ url_for('charging.page') }}" + path, {
+    ...opts, headers: { "Content-Type": "application/json", "X-Elpris": "1", ...(opts.headers || {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (r.status === 401) { location.reload(); throw new Error("login"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+function toast(msg, err = false) {
+  const t = $("toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 3500);
+}
+
+// ---------- overview ----------
+function stat(k, v, s, level) {
+  return `<div class="stat" style="--lc:${level ? LEVEL[level] : "var(--line)"};--tc:${level ? TLEVEL[level] : "#fff"}">
+    <div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+}
+async function loadOverview() {
+  const d = await api(C("/overview") + ($("quarter").checked ? "?q=1" : ""));
+  $("areaBadge").textContent = d.area;
+  const t = d.thresholds;
+  $("legend").innerHTML = `<span><i style="background:${LEVEL.green}"></i>below ${fmt(t.green, 1)}</span>
+    <span><i style="background:${LEVEL.white}"></i>${fmt(t.green, 1)}–${fmt(t.yellow, 1)}</span>
+    <span><i style="background:${LEVEL.yellow}"></i>above ${fmt(t.yellow, 1)}</span><span><i style="background:${LEVEL.red}"></i>above ${fmt(t.red, 1)} kr</span>`;
+  const w = d.windows[3];
+  $("stats").innerHTML =
+    stat("Right now", d.current ? `${fmt(d.current.kr)} <small>kr/kWh</small>` : "–", d.current ? `${d.current.from}–${d.current.to} · spot ${fmt(d.current.spot, 1)} öre` : "no price", d.current?.level) +
+    stat("Today, average", d.today ? `${fmt(d.today.avg)} <small>kr</small>` : "–", d.today ? `low ${fmt(d.today.min.kr)} at ${d.today.min.t} · high ${fmt(d.today.max.kr)} at ${d.today.max.t}` : "", d.today?.avg_level) +
+    stat("Tomorrow, average", d.tomorrow?.complete ? `${fmt(d.tomorrow.avg)} <small>kr</small>` : "–", d.tomorrow?.complete ? `low ${fmt(d.tomorrow.min.kr)} at ${d.tomorrow.min.t} · high ${fmt(d.tomorrow.max.kr)} at ${d.tomorrow.max.t}` : "published around 13:00", d.tomorrow?.complete ? d.tomorrow.avg_level : null) +
+    stat("Cheapest 3 h ahead", w ? `${w.start}–${w.end}` : "–", w ? `${w.tomorrow ? "tomorrow · " : ""}average ${fmt(w.kr)} kr/kWh` : "not enough prices yet", null);
+
+  const all = [...(d.today?.slots || []), ...(d.tomorrow?.slots || [])];
+  const labels = all.map((s, i) => (i === 0 || s.t === "00:00") ? [s.t, new Date(s.ts * 1000).toLocaleDateString("sv-SE", { weekday: "short", day: "numeric", month: "numeric" })] : s.t);
+  const nowTs = Date.parse(d.now) / 1000;
+  const nowIdx = all.findIndex(s => s.ts <= nowTs && nowTs < s.end);
+  if (charts.day) charts.day.destroy();
+  charts.day = new Chart($("dayChart"), {
+    type: "bar",
+    data: { labels, datasets: [{
+      data: all.map(s => s.kr), backgroundColor: all.map((s, i) => LEVEL[s.level] + (nowIdx >= 0 && i < nowIdx ? "99" : "")),
+      borderColor: all.map((s, i) => i === nowIdx ? "#1E272E" : "rgba(0,0,0,.3)"), borderWidth: all.map((s, i) => i === nowIdx ? 2.5 : 1),
+      categoryPercentage: .9, barPercentage: .95,
+    }] },
+    plugins: [{
+      id: "lines",
+      afterDatasetsDraw(c) {
+        const y = c.scales.y, area = c.chartArea, ctx = c.ctx;
+        for (const [k, col] of [["green", LEVEL.green], ["yellow", "#b38a00"], ["red", LEVEL.red]]) {
+          const py = y.getPixelForValue(t[k]);
+          if (py < area.top || py > area.bottom) continue;
+          ctx.save(); ctx.strokeStyle = col; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(area.left, py); ctx.lineTo(area.right, py); ctx.stroke(); ctx.restore();
+        }
+      },
+    }],
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: items => { const s = all[items[0].dataIndex]; return `${new Date(s.ts * 1000).toLocaleDateString("sv-SE", { weekday: "long" })} ${s.t}`; },
+        label: it => { const s = all[it.dataIndex]; return [` ${fmt(s.kr)} kr/kWh`, ` spot ${fmt(s.spot, 1)} öre/kWh`]; } } } },
+      scales: {
+        x: { ticks: { color: "#2b2b2b", autoSkip: true, maxTicksLimit: 24, maxRotation: 0 }, grid: { display: false } },
+        y: { beginAtZero: true, title: { display: true, text: "kr/kWh", color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
+      },
+    },
+  });
+}
+
+// ---------- history ----------
+let histDays = "90";
+async function loadHistory() {
+  document.querySelectorAll("#histSeg button").forEach(b => b.classList.toggle("active", b.dataset.days === histDays));
+  const d = await api(C("/history?days=") + histDays);
+  $("histInfo").textContent = d.days.length ? `${d.days[0].date} → ${d.days.at(-1).date} · average ${fmt(d.avg)} kr/kWh` : "no prices yet";
+  if (charts.hist) charts.hist.destroy();
+  const many = d.days.length > 120;
+  charts.hist = new Chart($("histChart"), {
+    type: "line",
+    data: { labels: d.days.map(x => x.date), datasets: [
+      { label: "min", data: d.days.map(x => x.min), borderWidth: 0, pointRadius: 0, fill: false },
+      { label: "max", data: d.days.map(x => x.max), borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: "rgba(30,39,46,.12)" },
+      { label: "Day average", data: d.days.map(x => x.avg), borderColor: "#1E272E", borderWidth: 2, tension: .2,
+        pointRadius: many ? 0 : 3, pointBackgroundColor: d.days.map(x => LEVEL[x.level]), pointBorderColor: "rgba(0,0,0,.5)",
+        segment: { borderColor: c => LEVEL[d.days[c.p1DataIndex].level] === LEVEL.white ? "#1E272E" : LEVEL[d.days[c.p1DataIndex].level] } },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 200 }, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false }, tooltip: { filter: it => it.datasetIndex === 2, callbacks: {
+        label: it => { const x = d.days[it.dataIndex]; return [` average ${fmt(x.avg)} kr/kWh`, ` low ${fmt(x.min)} · high ${fmt(x.max)}`]; } } } },
+      scales: {
+        x: { ticks: { color: "#2b2b2b", maxTicksLimit: 10, maxRotation: 0 }, grid: { display: false } },
+        y: { beginAtZero: true, title: { display: true, text: "kr/kWh", color: "#2b2b2b" }, ticks: { color: "#2b2b2b" }, grid: { color: "rgba(0,0,0,.1)" } },
+      },
+    },
+  });
+}
+
+// ---------- settings ----------
+function feeRow(f = { name: "", ore: 0, vat: true }) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><input type="text" value="${esc(f.name)}" class="fn"></td><td><input type="number" step="any" value="${f.ore}" class="fo"></td>
+    <td><input type="checkbox" class="fv" ${f.vat ? "checked" : ""} style="accent-color:var(--title)"></td><td><button class="btn small danger" title="Remove">✕</button></td>`;
+  tr.querySelector("button").onclick = () => tr.remove();
+  $("fees").querySelector("tbody").appendChild(tr);
+}
+async function loadChargers() {
+  const d = await api("/api/chargers");
+  chargerList = d.chargers; areas = d.areas; presets = d.presets; templates = d.templates;
+  const want = +(new URLSearchParams(location.search).get("c") || readPref());
+  if (!chargerList.some(c => c.id === cid)) cid = (chargerList.find(c => c.id === want) || chargerList[0]).id;
+  settings = chargerList.find(c => c.id === cid);
+  $("tabs").innerHTML = chargerList.map(c => `<button data-c="${c.id}" class="${c.id === cid ? "active" : ""}">${esc(c.name)}</button>`).join("")
+    + `<button class="add" id="addCharger">+ Add charger</button>`;
+  $("tabs").querySelectorAll("[data-c]").forEach(b => b.onclick = () => switchCharger(+b.dataset.c));
+  $("addCharger").onclick = addCharger;
+  $("targets").value = settings.targets.join("\n");
+  $("envHint").style.display = settings.uses_env_targets ? "" : "none";
+  $("sName").value = settings.name;
+  $("sArea").innerHTML = areas.map(a => `<option ${a === settings.area ? "selected" : ""}>${a}</option>`).join("");
+  $("sVat").value = settings.vat; $("sTitle").value = settings.title; $("sTitle").placeholder = "Elpris " + settings.name;
+  $("tGreen").value = settings.thresholds.green; $("tYellow").value = settings.thresholds.yellow; $("tRed").value = settings.thresholds.red;
+  $("fees").querySelector("tbody").innerHTML = "";
+  settings.fees.forEach(feeRow);
+  $("example").textContent = `Example: spot ${settings.example.spot} öre/kWh → ${fmt(settings.example.kr)} kr/kWh in total.`;
+  $("delCharger").style.display = chargerList.length > 1 ? "" : "none";
+  history.replaceState(null, "", "?c=" + cid);
+}
+function readPref() { try { return localStorage.getItem("elpris.charger"); } catch { return null; } }
+function writePref(v) { try { localStorage.setItem("elpris.charger", v); } catch { /* private mode */ } }
+async function switchCharger(id) {
+  cid = id; writePref(id); $("editor").classList.remove("show");
+  await loadChargers(); loadAll();
+}
+async function addCharger() {
+  const name = prompt("Name of the new charger (e.g. Home, Cabin, Work):");
+  if (!name) return;
+  const copy = confirm(`Copy price settings and recipients from "${settings.name}"?\nOK = copy, Cancel = start from defaults.`);
+  const d = await api("/api/chargers", { method: "POST", body: { name, copy_from: copy ? cid : null } });
+  await switchCharger(d.id); toast(`Charger "${name}" added`);
+}
+const loadSettings = loadChargers;
+function loadAll() { loadOverview(); loadHistory(); loadRules(); loadLog(); }
+
+$("addFee").onclick = () => feeRow();
+$("saveSettings").onclick = async () => {
+  const fees = [...$("fees").querySelectorAll("tbody tr")].map(tr => ({
+    name: tr.querySelector(".fn").value, ore: tr.querySelector(".fo").value || 0, vat: tr.querySelector(".fv").checked }));
+  try {
+    await api(`/api/c/${cid}`, { method: "PUT", body: {
+      name: $("sName").value, area: $("sArea").value, vat: $("sVat").value, title: $("sTitle").value, fees,
+      thresholds: { green: $("tGreen").value, yellow: $("tYellow").value, red: $("tRed").value } } });
+    toast("Settings saved"); await loadChargers(); loadAll();
+  } catch (e) { toast("Could not save: " + e.message, true); }
+};
+$("saveTargets").onclick = async () => {
+  try { await api(`/api/c/${cid}`, { method: "PUT", body: { targets: $("targets").value.split("\n") } }); toast("Recipients saved"); await loadChargers(); }
+  catch (e) { toast("Could not save: " + e.message, true); }
+};
+$("testTargets").onclick = async () => {
+  $("testTargets").disabled = true;
+  try {
+    const d = await api(C("/targets/test"), { method: "POST", body: { targets: $("targets").value.split("\n").filter(x => x.trim()) } });
+    toast(d.ok ? "Test message sent" : "Failed: " + d.detail, !d.ok);
+  } catch (e) { toast(e.message, true); }
+  $("testTargets").disabled = false; loadLog();
+};
+
+// ---------- rules ----------
+async function loadRules() {
+  const d = await api(C("/rules"));
+  $("presets").innerHTML = `<button class="btn small primary" data-p="-1">+ New rule</button>` +
+    presets.map((p, i) => `<button class="btn small" data-p="${i}">+ ${esc(p.name)}</button>`).join("");
+  $("presets").querySelectorAll("button").forEach(b => b.onclick = () => openEditor(null, +b.dataset.p >= 0 ? presets[+b.dataset.p] : { name: "", trigger: "time" }));
+  $("rules").innerHTML = d.rules.length ? "" : `<div class="muted">No rules yet. Start from one of the buttons above.</div>`;
+  for (const r of d.rules) {
+    const el = document.createElement("div");
+    el.className = "rule" + (r.enabled ? "" : " off");
+    el.innerHTML = `<label class="switch" title="On/off"><input type="checkbox" ${r.enabled ? "checked" : ""}><span></span></label>
+      <div class="body"><div class="name">${esc(r.name)}</div><div class="sum">${esc(r.summary)}</div></div>
+      <div class="acts"><button class="btn small" data-a="test">Test</button><button class="btn small" data-a="edit">Edit</button>
+      <button class="btn small danger" data-a="del">Delete</button></div>`;
+    el.querySelector("input").onchange = async e => { await api(C(`/rules/${r.id}`), { method: "PUT", body: { enabled: e.target.checked } }); loadRules(); };
+    el.querySelector('[data-a="edit"]').onclick = () => openEditor(r.id, r);
+    el.querySelector('[data-a="del"]').onclick = async () => { if (confirm(`Delete "${r.name}"?`)) { await api(C(`/rules/${r.id}`), { method: "DELETE" }); loadRules(); } };
+    el.querySelector('[data-a="test"]').onclick = async e => {
+      e.target.disabled = true;
+      try { const t = await api(C(`/rules/${r.id}/test`), { method: "POST" }); toast(t.ok ? "Sent: " + t.text : "Failed: " + t.detail, !t.ok); }
+      catch (err) { toast(err.message, true); }
+      e.target.disabled = false; loadLog();
+    };
+    $("rules").appendChild(el);
+  }
+}
+
+$("eDays").innerHTML = DAYS.map((d, i) => `<label><input type="checkbox" value="${i}" checked>${d}</label>`).join("");
+function editorRule() {
+  return {
+    name: $("eName").value || "Rule", trigger: $("eTrigger").value, time: $("eTime").value,
+    weekdays: [...$("eDays").querySelectorAll("input:checked")].map(i => +i.value),
+    metric: $("eMetric").value, day: $("eDay").value, hours: $("eHours").value, until: $("eUntil").value,
+    condition: $("eCond").value, value: $("eValue").value, template: $("eTemplate").value,
+  };
+}
+function syncEditor() {
+  const tr = $("eTrigger").value;
+  if (tr === "price") $("eMetric").value = "current";
+  if (tr === "published") $("eDay").value = "tomorrow";
+  const m = $("eMetric").value;
+  const show = {
+    time: tr === "time", metric: tr !== "price", day: tr === "time" && m !== "current",
+    window: m === "window", value: $("eCond").value !== "always",
+  };
+  document.querySelectorAll("#editor [data-show]").forEach(el => el.style.display = show[el.dataset.show] ? "" : "none");
+  $("eTemplate").placeholder = templates[m] || "";
+  $("eTplHint").textContent = "– leave empty for the default";
+  clearTimeout(syncEditor.t); syncEditor.t = setTimeout(preview, 250);
+}
+async function preview() {
+  try {
+    const p = await api(C("/preview"), { method: "POST", body: editorRule() });
+    const cond = p.available ? (p.met ? "Condition met – this would be sent now." : "Condition not met right now – nothing would be sent.") : "";
+    $("ePreview").innerHTML = `<span class="k">${esc(p.summary)}</span><div>${esc(p.text)}</div><div class="k">${cond}</div>`;
+  } catch (e) { $("ePreview").innerHTML = `<span class="k">Preview</span><div style="color:var(--t-red)">${esc(e.message)}</div>`; }
+}
+function openEditor(id, r) {
+  editing = id;
+  $("eName").value = r.name || ""; $("eTrigger").value = r.trigger || "time"; $("eTime").value = r.time || "07:00";
+  $("eDays").querySelectorAll("input").forEach(i => i.checked = (r.weekdays || [0, 1, 2, 3, 4, 5, 6]).includes(+i.value));
+  $("eMetric").value = r.metric || "avg"; $("eDay").value = r.day || "today"; $("eHours").value = r.hours || 4;
+  $("eUntil").value = r.until || "07:00"; $("eCond").value = r.condition || "always"; $("eValue").value = r.value ?? 2.5;
+  $("eTemplate").value = r.template || "";
+  $("editor").classList.add("show"); syncEditor();
+  $("editor").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+document.querySelectorAll("#editor input, #editor select").forEach(el => el.addEventListener("input", syncEditor));
+$("eCancel").onclick = () => $("editor").classList.remove("show");
+$("eSave").onclick = async () => {
+  try {
+    if (editing) await api(C(`/rules/${editing}`), { method: "PUT", body: editorRule() });
+    else await api(C("/rules"), { method: "POST", body: editorRule() });
+    $("editor").classList.remove("show"); toast("Rule saved"); loadRules();
+  } catch (e) { toast("Could not save: " + e.message, true); }
+};
+
+async function loadLog() {
+  const d = await api(C("/log"));
+  $("log").querySelector("tbody").innerHTML = d.log.length ? d.log.map(l =>
+    `<tr><td style="white-space:nowrap">${l.at}</td><td class="${l.ok ? "ok" : "fail"}">${l.ok ? "✓" : "✕"}</td><td>${esc(l.message)}</td></tr>`).join("")
+    : `<tr><td class="muted">Nothing sent yet.</td></tr>`;
+}
+
+$("quarter").onchange = loadOverview;
+document.querySelectorAll("#histSeg button").forEach(b => b.onclick = () => { histDays = b.dataset.days; loadHistory(); });
+$("logout").onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); location.reload(); };
+
+$("delCharger").onclick = async () => {
+  if (!confirm(`Delete charger "${settings.name}" and all its rules?`)) return;
+  try { await api(`/api/c/${cid}`, { method: "DELETE" }); cid = null; writePref(""); await loadChargers(); loadAll(); toast("Charger deleted"); }
+  catch (e) { toast(e.message, true); }
+};
+loadChargers().then(loadAll);
+setInterval(() => { loadOverview(); loadLog(); }, 60000);
+</script>
+</body>
+</html>
