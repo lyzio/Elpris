@@ -594,7 +594,7 @@ async function loadMix() {
 const mixUrl = () => syncUrl();
 
 let fcChart = null;
-state.fcZone = params.get("fz") || Object.keys(AREAS).includes("SE3") && "SE3" || Object.keys(AREAS)[0];
+state.fcZone = AREAS[params.get("fz")] ? params.get("fz") : {{ default_area|tojson }};
 async function loadForecast() {
   document.querySelectorAll("#fcZones button").forEach(b => b.classList.toggle("active", b.dataset.z === state.fcZone));
   const d = await (await fetch("api/forecast?zone=" + state.fcZone)).json();

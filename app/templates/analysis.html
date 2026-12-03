@@ -188,7 +188,7 @@ const UNIT = {{ unit|tojson }};
 const AREAS = {{ areas|tojson }};
 const params = new URLSearchParams(location.search);
 const state = {
-  area: AREAS[params.get("area")] ? params.get("area") : Object.keys(AREAS)[0],
+  area: AREAS[params.get("area")] ? params.get("area") : {{ default_area|tojson }},
   days: ["30", "90", "365", "0"].includes(params.get("days")) ? params.get("days") : "0",
 };
 const charts = {};

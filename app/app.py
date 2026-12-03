@@ -20,6 +20,8 @@ UNIT = {"SEK": "öre/kWh", "NOK": "øre/kWh", "DKK": "øre/kWh", "EUR": "c/kWh"}
 
 AREA_COLORS = {"SE1": "#F2828D", "SE2": "#FDFBD4", "SE3": "#FCD0BA", "SE4": "#8FB9A8"}
 AREAS = [a.strip().upper() for a in os.environ.get("AREAS", "SE1,SE2,SE3,SE4").split(",") if a.strip()]
+DEFAULT_AREA = os.environ.get("DEFAULT_AREA", "").strip().upper()
+DEFAULT_AREA = DEFAULT_AREA if DEFAULT_AREA in AREAS else ("SE3" if "SE3" in AREAS else AREAS[0])
 
 VIEWS = ("hourly", "quarter", "daily", "weekly", "monthly")
 
@@ -95,7 +97,8 @@ def to_unit(v):
 
 @app.route("/")
 def index():
-    return render_template("index.html", areas={a: AREA_COLORS.get(a, "#cccccc") for a in AREAS}, unit=UNIT)
+    return render_template("index.html", areas={a: AREA_COLORS.get(a, "#cccccc") for a in AREAS}, unit=UNIT,
+                           default_area=DEFAULT_AREA)
 
 
 @app.route("/api/prices")
@@ -319,7 +322,8 @@ def pearson(pairs, min_n=12, unit="h"):
 
 @app.route("/analysis")
 def analysis_page():
-    return render_template("analysis.html", areas={a: AREA_COLORS.get(a, "#cccccc") for a in AREAS}, unit=UNIT)
+    return render_template("analysis.html", areas={a: AREA_COLORS.get(a, "#cccccc") for a in AREAS}, unit=UNIT,
+                           default_area=DEFAULT_AREA)
 
 
 @app.route("/api/analysis")

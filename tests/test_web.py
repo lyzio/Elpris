@@ -109,3 +109,10 @@ def test_forecast_api_without_data(client):
 def test_forecast_history_api_empty(client):
     d = client.get("/api/forecast/history?zone=SE3&days=30").get_json()
     assert d["stats"] == [] and d["series"] == [] and d["first_saved"] is None
+
+
+def test_default_area_is_used(client, monkeypatch):
+    import app as app_module
+    monkeypatch.setattr(app_module, "DEFAULT_AREA", "SE4")
+    assert b'state.fcZone = AREAS[params.get("fz")] ? params.get("fz") : "SE4"' in client.get("/").data
+    assert b': "SE4",' in client.get("/analysis").data
