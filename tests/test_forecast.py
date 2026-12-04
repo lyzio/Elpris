@@ -55,3 +55,23 @@ def test_snapshot_once_per_day_and_scoring(conn):
     stats, pairs, _ = forecast.accuracy(conn, "SE3", hours[0], hours[-1] + 3600)
     assert stats == [{"days_ahead": 2, "hours": 3, "mae": round((0 + 200 + 50) / 3 / 10, 1),
                       "bias": round((0 - 200 + 50) / 3 / 10, 1), "band_hit": round(2 / 3, 2)}]
+
+
+def test_last_forecast_before_publication_is_kept(conn):
+    """Tomorrow's forecast is replaced on every run until its prices are out; the last one is scored as 1 day ahead."""
+    morning = datetime.now(TZ).replace(hour=9, minute=0, second=0, microsecond=0)
+    tmr = [int((morning + timedelta(days=1)).replace(hour=h).timestamp()) for h in range(2)]
+    later = [int((morning + timedelta(days=2)).replace(hour=h).timestamp()) for h in range(2)]
+    hours = tmr + later
+    assert forecast.save_snapshot(conn, "SE3", morning, hours, [1.0] * 4, [500.0] * 4, [900.0] * 4)
+    assert forecast.save_snapshot(conn, "SE3", morning.replace(hour=12), hours, [1.0] * 4, [800.0] * 4, [900.0] * 4)
+    # 15:00: tomorrow is published, the run starts the day after – the 12:00 forecast for tomorrow stays
+    assert forecast.save_snapshot(conn, "SE3", morning.replace(hour=15), later, [1.0] * 2, [700.0] * 2, [900.0] * 2)
+    got = dict(((a, ts), p) for ts, a, p in conn.execute("SELECT ts, days_ahead, p50 FROM forecast_history"))
+    assert {got[(1, t)] for t in tmr} == {800.0} and {got[(2, t)] for t in later} == {700.0}
+
+
+def test_runs_land_before_publication():
+    noon = datetime.now(TZ).replace(hour=forecast.PRE_PUBLISH_HOUR, minute=0, second=0, microsecond=0)
+    assert forecast._next_wait(noon - timedelta(hours=1, minutes=30)) == 90 * 60
+    assert forecast._next_wait(noon + timedelta(minutes=5)) == 3 * 3600

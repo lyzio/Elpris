@@ -71,8 +71,9 @@ Bars are average MW per type; the line is carbon intensity in g CO₂/kWh:</p>
 tends to be too narrow). Every day the model is also tested on the last 60 days it wasn't trained on,
 and the page shows how far off it was next to the simplest alternative, "same as last week". If it doesn't beat that, don't trust it.
 It needs at least 90 days of prices and gets better with more – with an ENTSO-E token it has three years to learn from.
-Each day after 14:00 the forecast is also saved as it was made. Under <b>How close were we?</b> those saved forecasts are compared with the real
-prices once the days have passed: average error, bias and how often the price landed inside the band, for each number of days ahead, plus a chart of
+Forecasts are also saved as they were made: the last forecast for tomorrow before its prices are published (a run at 12:00 makes sure
+there is a fresh one, shown as <b>Day before</b>), and each day after 14:00 the forecast for the days after. Under <b>How close were we?</b> those saved
+forecasts are compared with the real prices as soon as the real prices are out: average error, bias and how often the price landed inside the band, for each number of days ahead, plus a chart of
 the forecast against what actually happened. Weather forecasts get worse further out, so day 6 is much less certain than day 1. Things the model can't see – a sudden reactor stop, a cable fault,
 a cold snap the weather forecast misses – will surprise it.</p>
 

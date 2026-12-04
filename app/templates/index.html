@@ -642,6 +642,7 @@ document.querySelectorAll("#fcZones button").forEach(b => b.onclick = () => { st
 
 let fhChart = null;
 state.fhDays = "30"; state.fhAhead = null;
+const aheadLabel = n => n === 1 ? "Day before" : `${n} days ahead`;
 async function loadFcHistory() {
   document.querySelectorAll("#fhDays button").forEach(b => b.classList.toggle("active", b.dataset.d === state.fhDays));
   const d = await (await fetch(`api/forecast/history?zone=${state.fcZone}&days=${state.fhDays}` + (state.fhAhead ? `&ahead=${state.fhAhead}` : ""))).json();
@@ -649,7 +650,7 @@ async function loadFcHistory() {
   const has = d.stats.length > 0;
   document.getElementById("fhBody").style.display = has ? "" : "none";
   document.getElementById("fhAhead").innerHTML = d.stats.map(x =>
-    `<button data-a="${x.days_ahead}" class="${x.days_ahead === d.ahead ? "active" : ""}">${x.days_ahead} day${x.days_ahead === 1 ? "" : "s"} ahead</button>`).join("");
+    `<button data-a="${x.days_ahead}" class="${x.days_ahead === d.ahead ? "active" : ""}" ${x.days_ahead === 1 ? 'title="Last forecast made before the real prices were published (~13:00 the day before)"' : ""}>${aheadLabel(x.days_ahead)}</button>`).join("");
   document.querySelectorAll("#fhAhead button").forEach(b => b.onclick = () => { state.fhAhead = +b.dataset.a; loadFcHistory(); });
   document.getElementById("fhNote").textContent = has
     ? `Each day after 14:00 the forecast is saved as it was. Once those days have passed it's compared with the real prices: average error, bias (positive = forecast too high) and how often the real price landed inside the band.`
@@ -657,7 +658,7 @@ async function loadFcHistory() {
                      : "Each day after 14:00 the forecast is saved as it was, and compared with the real prices once those days have passed. Nothing saved yet.");
   if (!has) { if (fhChart) { fhChart.destroy(); fhChart = null; } return; }
   document.getElementById("fhStats").innerHTML = `<tr><th>Made</th><th>Avg error</th><th>Bias</th><th>Inside band</th><th>Hours</th></tr>` +
-    d.stats.map(x => `<tr class="${x.days_ahead === d.ahead ? "on" : ""}"><td>${x.days_ahead} day${x.days_ahead === 1 ? "" : "s"} ahead</td>
+    d.stats.map(x => `<tr class="${x.days_ahead === d.ahead ? "on" : ""}"><td>${aheadLabel(x.days_ahead)}</td>
       <td>${fmt(x.mae)} ${UNIT}</td><td>${x.bias > 0 ? "+" : ""}${fmt(x.bias)}</td><td>${Math.round(x.band_hit * 100)} %</td><td>${x.hours}</td></tr>`).join("");
   const s = d.series;
   if (fhChart) fhChart.destroy();
@@ -666,7 +667,7 @@ async function loadFcHistory() {
     data: { labels: s.map(x => x.label), datasets: [
       { label: "low", data: s.map(x => x.p10), borderWidth: 0, pointRadius: 0, fill: false, spanGaps: false },
       { label: "high", data: s.map(x => x.p90), borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: "rgba(245,59,87,.18)", spanGaps: false },
-      { label: `Forecast made ${d.ahead} days before`, data: s.map(x => x.p50), borderColor: "#F53B57", borderDash: [6, 4], borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: false },
+      { label: d.ahead === 1 ? "Forecast the day before, before prices were out" : `Forecast made ${d.ahead} days before`, data: s.map(x => x.p50), borderColor: "#F53B57", borderDash: [6, 4], borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: false },
       { label: "Actual price", data: s.map(x => x.actual), borderColor: "#1E272E", borderWidth: 2, pointRadius: 0, tension: .25 },
     ] },
     options: {

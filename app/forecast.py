@@ -265,21 +265,40 @@ def run(conn, do_backtest=True):
 
 
 SNAPSHOT_HOUR = int(os.environ.get("FORECAST_SNAPSHOT_HOUR", "14"))
+PRE_PUBLISH_HOUR = 12          # a run at ~12:00 so the "day before" forecast is as fresh as it can be before ~13:00
 
 
 def save_snapshot(conn, z, now, hours, lo, mid, hi):
-    """Keep the first forecast made after SNAPSHOT_HOUR each day (tomorrow's prices are out by then), for later scoring."""
-    if now.hour < SNAPSHOT_HOUR:
-        return False
+    """Save forecasts for later scoring.
+
+    * Tomorrow, while its prices aren't out yet: every run replaces it, so what's kept is the last forecast made
+      before publication (scored as "1 day ahead").
+    * The days after: the first run after SNAPSHOT_HOUR each day (tomorrow's prices are out by then), "2+ days ahead".
+    """
     day = now.date().isoformat()
-    if conn.execute("SELECT 1 FROM forecast_history WHERE area=? AND issued_day=? LIMIT 1", (z, day)).fetchone():
-        return False
     rows = [(z, day, h, (datetime.fromtimestamp(h, TZ).date() - now.date()).days, float(a), float(b), float(c))
             for h, a, b, c in zip(hours, lo, mid, hi)]
-    conn.executemany("INSERT OR IGNORE INTO forecast_history (area, issued_day, ts, days_ahead, p10, p50, p90) VALUES (?,?,?,?,?,?,?)",
-                     rows)
-    log.info("%s: saved forecast snapshot for %s (%d hours)", z, day, len(rows))
-    return True
+    sql = "INTO forecast_history (area, issued_day, ts, days_ahead, p10, p50, p90) VALUES (?,?,?,?,?,?,?)"
+    saved = False
+    first = [r for r in rows if r[3] == 1]
+    if first:                                       # only there while tomorrow is unpublished
+        conn.executemany("INSERT OR REPLACE " + sql, first)
+        saved = True
+    later = [r for r in rows if r[3] >= 2]
+    if now.hour >= SNAPSHOT_HOUR and later and not conn.execute(
+            "SELECT 1 FROM forecast_history WHERE area=? AND issued_day=? AND days_ahead >= 2 LIMIT 1", (z, day)).fetchone():
+        conn.executemany("INSERT OR IGNORE " + sql, later)
+        log.info("%s: saved forecast snapshot for %s (%d hours)", z, day, len(later))
+        saved = True
+    return saved
+
+
+def _next_wait(now):
+    """Every 3 h, but never sleep past PRE_PUBLISH_HOUR:00 so a run lands just before tomorrow's prices come out."""
+    target = now.replace(hour=PRE_PUBLISH_HOUR, minute=0, second=0, microsecond=0)
+    if target <= now:
+        target += timedelta(days=1)
+    return max(60, min(3 * 3600, (target - now).total_seconds()))
 
 
 def accuracy(conn, z, since_ts, until_ts):
@@ -338,7 +357,7 @@ def main():
                 last_full = now.date()
         except Exception:
             log.exception("forecast run failed")
-        stop.wait(3 * 3600)
+        stop.wait(_next_wait(datetime.now(TZ)))
     log.info("stopped")
 
 
