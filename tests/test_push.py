@@ -57,3 +57,51 @@ def test_gone_subscription_is_removed(conn, monkeypatch):
     push.subscribe(conn, cid, SUB, ["tomorrow"])
     assert push.send(conn, cid, "tomorrow", "t", "b", "/") == 0
     assert conn.execute("SELECT COUNT(*) FROM push_subs").fetchone()[0] == 0
+
+
+def test_one_browser_can_follow_several_pages(conn):
+    a = ch.create_charger(conn, {"name": "Home"})
+    push.subscribe(conn, a, SUB, ["tomorrow"])
+    push.subscribe(conn, ch.ALL_ID, SUB, ["cheap"])
+    assert push.topics_for(conn, a, SUB["endpoint"]) == ["tomorrow"] and push.topics_for(conn, ch.ALL_ID, SUB["endpoint"]) == ["cheap"]
+    push.unsubscribe(conn, SUB["endpoint"], ch.ALL_ID)
+    assert push.topics_for(conn, a, SUB["endpoint"]) == ["tomorrow"] and push.topics_for(conn, ch.ALL_ID, SUB["endpoint"]) == []
+
+
+def test_old_push_table_is_migrated(tmp_path):
+    import sqlite3
+    import db
+    path = str(tmp_path / "old.db")
+    c = sqlite3.connect(path)
+    c.execute("""CREATE TABLE push_subs (id INTEGER PRIMARY KEY AUTOINCREMENT, charger_id INTEGER NOT NULL,
+                 endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, topics TEXT NOT NULL,
+                 created_at INTEGER NOT NULL, last_ok INTEGER, fails INTEGER NOT NULL DEFAULT 0)""")
+    c.execute("INSERT INTO push_subs (charger_id, endpoint, p256dh, auth, topics, created_at) VALUES (1, 'https://x/1', 'a', 'b', '[\"cheap\"]', 1)")
+    c.commit(); c.close()
+    c = db.connect(path)
+    assert c.execute("SELECT charger_id, endpoint FROM push_subs").fetchall() == [(1, "https://x/1")]
+    push.subscribe(c, ch.ALL_ID, {"endpoint": "https://x/1", "keys": {"p256dh": "a", "auth": "b"}}, ["cheap"])
+    assert c.execute("SELECT COUNT(*) FROM push_subs").fetchone()[0] == 2
+    c.close()
+
+
+def test_compare_tick(conn, monkeypatch):
+    import pywebpush
+    sent = []
+    monkeypatch.setattr(pywebpush, "webpush", lambda info, data, **k: sent.append(json.loads(data)))
+    now = datetime.now(TZ).replace(hour=14, minute=5, second=0, microsecond=0)
+    for area, today, tomorrow in (("SE3", 100, 30), ("SE4", 10, 20)):
+        add_prices(conn, area, now.date(), lambda h, v=today: v)
+        add_prices(conn, area, now.date() + timedelta(days=1), lambda h, v=tomorrow: v)
+    a = ch.create_charger(conn, {"name": "Home", "area": "SE3", "vat": 0, "fees": []})
+    b = ch.create_charger(conn, {"name": "Cabin", "area": "SE4", "vat": 0, "fees": []})
+    ch.set_compare(conn, [a, b], True)
+    push.subscribe(conn, ch.ALL_ID, SUB, ["tomorrow", "cheap"])
+    out = push.tick(conn, now)
+    assert sorted(t for c, t, n in out if c == ch.ALL_ID and n == 1) == ["cheap", "tomorrow"]
+    bodies = [m["body"] for m in sent]
+    assert any(x.startswith("🟢 Imorgon billigast: Cabin 0,20") and "Home 0,30" in x for x in bodies)
+    assert any(x.startswith("🟢 Billigast nu: Cabin 0,10") and "Home 1,00" in x for x in bodies)
+    assert push.tick(conn, now + timedelta(minutes=1)) == []
+    ch.set_compare(conn, enabled=False)                                     # link off: nothing is sent
+    assert push.tick_compare(conn, now + timedelta(days=1)) == []

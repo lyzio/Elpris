@@ -144,13 +144,14 @@ CREATE TABLE IF NOT EXISTS charge_settings (    -- settings for "All chargers" (
 CREATE TABLE IF NOT EXISTS push_subs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     charger_id INTEGER NOT NULL,
-    endpoint   TEXT    NOT NULL UNIQUE,
+    endpoint   TEXT    NOT NULL,             -- one browser can follow several pages (charger 0 = compare page)
     p256dh     TEXT    NOT NULL,
     auth       TEXT    NOT NULL,
     topics     TEXT    NOT NULL,             -- JSON list: tomorrow, cheap
     created_at INTEGER NOT NULL,
     last_ok    INTEGER,
-    fails      INTEGER NOT NULL DEFAULT 0
+    fails      INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (charger_id, endpoint)
 );
 CREATE TABLE IF NOT EXISTS push_state (
     charger_id INTEGER NOT NULL,
@@ -211,7 +212,31 @@ def migrate(conn: sqlite3.Connection):
         if col not in have:
             conn.execute(f"ALTER TABLE weather ADD COLUMN {col} REAL")
     _migrate_single_charger(conn)
+    _migrate_push_unique(conn)
     conn.commit()
+
+
+def _migrate_push_unique(conn):
+    """push_subs used to allow one page per browser (endpoint UNIQUE); now it's one row per page and browser."""
+    def done():
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='push_subs'").fetchone()
+        return not row or "UNIQUE (charger_id, endpoint)" in row[0]
+    if done():
+        return
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")                       # several processes start at once: only one rebuilds
+    try:
+        if not done():
+            create = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS push_subs"):SCHEMA.index("CREATE TABLE IF NOT EXISTS push_state")]
+            conn.execute("ALTER TABLE push_subs RENAME TO push_subs_old")
+            conn.execute(create.strip().rstrip(";"))
+            conn.execute("""INSERT INTO push_subs (charger_id, endpoint, p256dh, auth, topics, created_at, last_ok, fails)
+                            SELECT charger_id, endpoint, p256dh, auth, topics, created_at, last_ok, fails FROM push_subs_old""")
+            conn.execute("DROP TABLE push_subs_old")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def _migrate_single_charger(conn):

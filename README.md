@@ -22,6 +22,7 @@ it's cheap to charge.
   recipients and notification rules: daily price, tomorrow's prices, price- or CO₂-below-limit alerts, and the cheapest N-hour
   window before a set time. A charging log shows what each session cost, saved and emitted.
 - **Public page, widget and push** – opt-in link per charger with today's and tomorrow's price, a compact widget view, and web push
+- **Public compare page** – one link with the chargers you choose side by side: cheapest now/today/tomorrow, best 4-hour window, a line per charger, a widget and push
   ("tomorrow's price is out", "cheap right now") for anyone with the link – installable on the home screen.
 
 ## Quick start

@@ -97,9 +97,50 @@ ALL_ID = 0                                                  # pseudo charger: ru
 ALL_NAME = "Alla laddplatser"
 
 
+def _settings(conn):
+    return {k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM charge_settings")}
+
+
 def get_all(conn):
-    vals = {k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM charge_settings")}
-    return {"id": ALL_ID, "all": True, "name": ALL_NAME, "title": vals.get("title", ""), "targets": vals.get("targets", [])}
+    vals = _settings(conn)
+    return {"id": ALL_ID, "all": True, "name": ALL_NAME, "title": vals.get("title", ""), "targets": vals.get("targets", []),
+            "compare_ids": vals.get("compare_ids", []), "compare_token": vals.get("compare_token", "")}
+
+
+# ---- public compare page: one link that shows the chosen chargers side by side ----
+COMPARE_NAME = "Jämför laddplatser"
+
+
+def set_compare(conn, ids=None, enabled=None, regenerate=False):
+    """Choose which chargers the compare page shows and turn its link on/off. Returns (ids, token)."""
+    import secrets
+    vals = _settings(conn)
+    cur_ids, token = vals.get("compare_ids", []), vals.get("compare_token", "")
+    if ids is not None:
+        known = chargers(conn)
+        cur_ids = [i for i in dict.fromkeys(int(x) for x in ids) if i in known]
+    if enabled is False:
+        token = ""
+    elif enabled and (regenerate or not token):
+        token = secrets.token_urlsafe(12)
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO charge_settings (key, value) VALUES ('compare_ids', ?)", (json.dumps(cur_ids),))
+        conn.execute("INSERT OR REPLACE INTO charge_settings (key, value) VALUES ('compare_token', ?)", (json.dumps(token),))
+    return cur_ids, token
+
+
+def compare_chargers(conn):
+    """The chargers on the compare page, in tab order (deleted ones drop out)."""
+    ids = set(_settings(conn).get("compare_ids", []))
+    return [s for s in chargers(conn).values() if s["id"] in ids]
+
+
+def compare_by_token(conn, token: str):
+    if not token or len(token) < 12:
+        return None
+    import hmac
+    t = _settings(conn).get("compare_token", "")
+    return compare_chargers(conn) if t and hmac.compare_digest(t, token) else None
 
 
 def update_all(conn, new: dict):

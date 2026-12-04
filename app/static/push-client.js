@@ -2,7 +2,7 @@
 (function () {
   const token = location.pathname.split("/")[2];
   const base = `/p/${token}/push`;
-  const TOPICS = [["tomorrow", "Morgondagens pris (när det publiceras)"], ["cheap", "Billigt just nu (under grön nivå)"]];
+  const TOPICS = window.ELPRIS_PUSH_TOPICS || [["tomorrow", "Morgondagens pris (när det publiceras)"], ["cheap", "Billigt just nu (under grön nivå)"]];
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -70,7 +70,7 @@
     };
     $(".ep-off").onclick = async () => {
       try {
-        if (sub) { await post("DELETE", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; }
+        if (sub) await post("DELETE", { endpoint: sub.endpoint });   // keep the browser subscription: other pages may use it
         hint("");
       } catch (e) { hint("Det gick inte: " + e.message); }
       refresh();
@@ -78,8 +78,7 @@
     boxes.forEach(b => b.onchange = async () => {
       if (!sub || $(".ep-off").hidden) return;
       try {
-        const t = await post("POST", { subscription: sub.toJSON(), topics: chosen() });
-        if (!t.topics.length) { await sub.unsubscribe(); sub = null; }
+        await post("POST", { subscription: sub.toJSON(), topics: chosen() });
       } catch (e) { hint("Det gick inte: " + e.message); }
       refresh();
     });

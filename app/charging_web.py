@@ -434,6 +434,15 @@ def charger_public(cid):
     return jsonify(public_token=token)
 
 
+@bp.route("/api/compare", methods=["POST"])
+@api
+def compare_settings():
+    """{ids?: [charger ids], enabled?: bool, regenerate?: bool} -> {ids, token}"""
+    b = request.get_json(force=True)
+    ids, token = ch.set_compare(bp.db(), b.get("ids"), b.get("enabled"), bool(b.get("regenerate")))
+    return jsonify(ids=ids, token=token)
+
+
 # ---------------- public page per charger (no PIN, opt-in, only today's and tomorrow's price) ----------------
 
 pub = Blueprint("public", __name__, url_prefix="/p")
@@ -450,14 +459,31 @@ def service_worker():
     return resp
 
 
+def _resolve(token):
+    """A public token is either one charger's page or the compare page. Returns (charger, compare_list)."""
+    conn = bp.db()
+    s = ch.charger_by_token(conn, token)
+    if s:
+        return s, None
+    lst = ch.compare_by_token(conn, token)
+    if lst is None:
+        abort(404)
+    return None, lst
+
+
+def _nocache(resp):
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
 @pub.route("/<token>/manifest.webmanifest")
 def public_manifest(token):
-    s = ch.charger_by_token(bp.db(), token)
-    if not s:
-        abort(404)
+    s, lst = _resolve(token)
+    name, short = (f"Elpris – {s['name']}", s["name"][:12]) if s else (f"Elpris – {ch.COMPARE_NAME}", "Jämför")
     start = f"/p/{token}/widget" if request.args.get("start") == "widget" else f"/p/{token}"
     icon = lambda f, size, purpose="any": {"src": f"/static/icons/{f}", "sizes": size, "type": "image/png", "purpose": purpose}
-    resp = jsonify(name=f"Elpris – {s['name']}", short_name=s["name"][:12], start_url=start, scope=f"/p/{token}",
+    resp = jsonify(name=name, short_name=short, start_url=start, scope=f"/p/{token}",
                    id=start, display="standalone", background_color="#1E272E", theme_color="#1E272E", lang="sv",
                    icons=[icon("icon-192.png", "192x192"), icon("icon-512.png", "512x512"),
                           icon("icon-maskable-512.png", "512x512", "maskable")])
@@ -470,22 +496,21 @@ def public_push(token):
     """GET: VAPID key (+ topics for ?endpoint=). POST {subscription, topics}: subscribe. DELETE {endpoint}: stop."""
     import push
     conn = bp.db()
-    s = ch.charger_by_token(conn, token)
-    if not s:
-        abort(404)
+    s, _lst = _resolve(token)
+    cid, name = (s["id"], s["name"]) if s else (ch.ALL_ID, ch.COMPARE_NAME)
     if request.method == "GET":
         ep = request.args.get("endpoint", "")
-        return jsonify(publicKey=push.keys()[1], topics=push.topics_for(conn, s["id"], ep) if ep else [])
+        return jsonify(publicKey=push.keys()[1], topics=push.topics_for(conn, cid, ep) if ep else [])
     if request.headers.get("X-Elpris") != "1":
         abort(403)
     b = request.get_json(force=True)
     try:
         if request.method == "DELETE":
-            push.unsubscribe(conn, str(b.get("endpoint", "")))
+            push.unsubscribe(conn, str(b.get("endpoint", "")), cid)
             return jsonify(topics=[])
-        topics = push.subscribe(conn, s["id"], b.get("subscription") or {}, b.get("topics") or [])
+        topics = push.subscribe(conn, cid, b.get("subscription") or {}, b.get("topics") or [])
         if topics and b.get("test"):
-            push.send(conn, s["id"], "test", s["name"], "🔔 Notiser är på för " + s["name"], f"/p/{token}",
+            push.send(conn, cid, "test", name, "🔔 Notiser är på för " + name, f"/p/{token}",
                       test_endpoint=b["subscription"]["endpoint"])
         return jsonify(topics=topics)
     except ValueError as exc:
@@ -494,47 +519,71 @@ def public_push(token):
 
 @pub.route("/<token>")
 def public_page(token):
-    s = ch.charger_by_token(bp.db(), token)
-    if not s:
-        abort(404)
-    resp = make_response(render_template("public.html", name=s["name"], area=s["area"], token=token, manifest_q=""))
-    resp.headers["Cache-Control"] = "no-store"
-    resp.headers["X-Robots-Tag"] = "noindex"
-    return resp
+    s, lst = _resolve(token)
+    if s is None:
+        return _nocache(make_response(render_template("compare.html", name=ch.COMPARE_NAME, token=token, manifest_q="")))
+    return _nocache(make_response(render_template("public.html", name=s["name"], area=s["area"], token=token, manifest_q="")))
 
 
 @pub.route("/<token>/widget")
 def public_widget(token):
-    s = ch.charger_by_token(bp.db(), token)
-    if not s:
-        abort(404)
-    resp = make_response(render_template("widget.html", name=s["name"], token=token, manifest_q="?start=widget"))
-    resp.headers["Cache-Control"] = "no-store"
-    resp.headers["X-Robots-Tag"] = "noindex"
-    return resp
+    s, lst = _resolve(token)
+    if s is None:
+        return _nocache(make_response(render_template("compare_widget.html", name=ch.COMPARE_NAME, token=token,
+                                                      manifest_q="?start=widget")))
+    return _nocache(make_response(render_template("widget.html", name=s["name"], token=token, manifest_q="?start=widget")))
+
+
+def _public_day(conn, s, d):
+    p = _day_payload(conn, s, d, False)
+    if not p:
+        return None
+    return {k: p[k] for k in ("date", "complete", "avg", "avg_level", "min", "max")} | {
+        "slots": [{k: x[k] for k in ("t", "ts", "end", "kr", "level")} for x in p["slots"]]}
+
+
+def _current(conn, s, now):
+    for st, en, _e, kr in ch.slots(conn, s, now - timedelta(hours=2), now + timedelta(hours=1)):
+        if st <= now.timestamp() < en:
+            return {"kr": round(kr, 3), "level": ch.level(kr, s), "from": ch.hhmm(st), "to": ch.hhmm(en)}
+    return None
+
+
+def compare_payload(conn, lst, now):
+    """Today/tomorrow per charger plus where it's cheapest now, today, tomorrow and in the next 1 h / 4 h."""
+    today, tomorrow = now.date(), now.date() + timedelta(days=1)
+    start = int(now.timestamp()) - int(now.timestamp()) % 900
+    rows, windows = [], {1: None, 4: None}
+    for s in lst:
+        row = {"id": s["id"], "name": s["name"], "area": s["area"], "pricing": s.get("pricing", "spot"),
+               "thresholds": s["thresholds"], "current": _current(conn, s, now),
+               "today": _public_day(conn, s, today), "tomorrow": _public_day(conn, s, tomorrow)}
+        rows.append(row)
+        sl = ch.slots(conn, s, now - timedelta(hours=1), now + timedelta(hours=36))
+        for h in windows:
+            w = ch.cheapest_window(sl, h, start, start + 36 * 3600)
+            if w and (windows[h] is None or w[2] < windows[h]["kr"]):
+                windows[h] = {"name": s["name"], "start": ch.hhmm(w[0]), "end": ch.hhmm(w[1]), "kr": round(w[2], 3),
+                              "ts": w[0], "tomorrow": datetime.fromtimestamp(w[0], ch.TZ).date() != today}
+
+    def best(key):
+        c = [(r[key]["avg"] if key != "current" else r[key]["kr"], r["name"]) for r in rows
+             if r[key] and (key == "current" or r[key]["complete"])]
+        return None if not c else {"name": min(c)[1], "kr": min(c)[0]}
+    return {"name": ch.COMPARE_NAME, "now": now.isoformat(), "chargers": rows,
+            "best": {"now": best("current"), "today": best("today"), "tomorrow": best("tomorrow"),
+                     "window1": windows[1], "window4": windows[4]}}
 
 
 @pub.route("/<token>/data")
 def public_data(token):
     conn = bp.db()
-    s = ch.charger_by_token(conn, token)
-    if not s:
-        abort(404)
+    s, lst = _resolve(token)
     now = datetime.now(ch.TZ)
+    if s is None:
+        return _nocache(jsonify(compare_payload(conn, lst, now)))
     today, tomorrow = now.date(), now.date() + timedelta(days=1)
-    cur = None
-    for st, en, _e, kr in ch.slots(conn, s, now - timedelta(hours=2), now + timedelta(hours=1)):
-        if st <= now.timestamp() < en:
-            cur = {"kr": round(kr, 3), "level": ch.level(kr, s), "from": ch.hhmm(st), "to": ch.hhmm(en)}
-
-    def day(d):
-        p = _day_payload(conn, s, d, False)
-        if not p:
-            return None
-        return {k: p[k] for k in ("date", "complete", "avg", "avg_level", "min", "max")} | {
-            "slots": [{k: x[k] for k in ("t", "ts", "end", "kr", "level")} for x in p["slots"]]}
-
-    resp = jsonify(name=s["name"], area=s["area"], thresholds=s["thresholds"], now=now.isoformat(), current=cur,
-                   today=day(today), tomorrow=day(tomorrow))
+    resp = jsonify(name=s["name"], area=s["area"], thresholds=s["thresholds"], now=now.isoformat(),
+                   current=_current(conn, s, now), today=_public_day(conn, s, today), tomorrow=_public_day(conn, s, tomorrow))
     resp.headers["Cache-Control"] = "no-store"
     return resp

@@ -180,3 +180,36 @@ def test_public_push_endpoints(client, monkeypatch):
     assert anon.delete(f"/p/{token}/push", json={"endpoint": "https://push.example/1"}, headers=H).get_json()["topics"] == []
     assert anon.get("/p/nonexistent-token-x/push").status_code == 404
     assert b"manifest.webmanifest" in anon.get(f"/p/{token}").data and b"ElprisPush" in anon.get(f"/p/{token}/widget").data
+
+
+def test_public_compare_page(client, monkeypatch):
+    import pywebpush
+    monkeypatch.setattr(pywebpush, "webpush", lambda *a, **k: None)
+    login(client)
+    a = client.get("/charging/api/chargers").get_json()["chargers"][0]["id"]
+    b = client.post("/charging/api/chargers", json={"name": "Cabin", "copy_from": a}, headers=H).get_json()["id"]
+    c = client.post("/charging/api/chargers", json={"name": "Work"}, headers=H).get_json()["id"]
+    d = client.post("/charging/api/compare", json={"ids": [b, a, 999], "enabled": True}, headers=H).get_json()
+    assert sorted(d["ids"]) == sorted([a, b]) and len(d["token"]) >= 12
+    token = d["token"]
+    assert client.get("/charging/api/chargers").get_json()["all"]["compare_token"] == token
+    anon = client.application.test_client()
+    assert anon.post("/charging/api/compare", json={"enabled": True}, headers=H).status_code == 401
+    page = anon.get(f"/p/{token}")
+    assert page.status_code == 200 and b"chart.umd" in page.data and b"/charging" not in page.data
+    assert b"Laddplats" in anon.get(f"/p/{token}/widget").data
+    data = anon.get(f"/p/{token}/data").get_json()
+    assert [x["id"] for x in data["chargers"]] == [a, b] and set(data["best"]) == {"now", "today", "tomorrow", "window1", "window4"}
+    assert all("fees" not in x and "targets" not in x and "public_token" not in x for x in data["chargers"])
+    assert anon.get(f"/p/{token}/manifest.webmanifest").get_json()["short_name"] == "Jämför"
+    sub = {"endpoint": "https://push.example/c", "keys": {"p256dh": "a", "auth": "b"}}
+    assert anon.post(f"/p/{token}/push", json={"subscription": sub, "topics": ["tomorrow"], "test": True}, headers=H).get_json()["topics"] == ["tomorrow"]
+    assert anon.get(f"/p/{token}/push?endpoint=https://push.example/c").get_json()["topics"] == ["tomorrow"]
+    # deleting a charger drops it; a new link kills the old one; off = gone
+    client.delete(f"/charging/api/c/{b}", headers=H)
+    assert [x["id"] for x in anon.get(f"/p/{token}/data").get_json()["chargers"]] == [a]
+    new = client.post("/charging/api/compare", json={"enabled": True, "regenerate": True}, headers=H).get_json()["token"]
+    assert anon.get(f"/p/{token}").status_code == 404 and anon.get(f"/p/{new}").status_code == 200
+    client.post("/charging/api/compare", json={"enabled": False}, headers=H)
+    assert anon.get(f"/p/{new}/data").status_code == 404
+    assert c

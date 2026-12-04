@@ -125,6 +125,21 @@ for a light background.</p>
     automatically.</li>
 </ul>
 
+<h2>Public compare page</h2>
+<p>On the <b>⇄ All chargers</b> tab, under <b>Compare page</b>, tick the chargers to compare and turn on <b>Public compare page</b>. You get one link
+(<code>/p/…</code>) that shows them side by side, each with its own price area, fees, VAT and price model:</p>
+<ul>
+  <li><b>Where it's cheapest</b> right now, today, tomorrow, and the best 4 hours (and best hour) in the next 36 hours.</li>
+  <li><b>A table</b> with now, today's and tomorrow's average and tomorrow's lowest price per charger; ★ marks the cheapest.</li>
+  <li><b>A chart</b> with one line per charger, hour by hour, for today, tomorrow or both.</li>
+  <li><b>A widget</b> (<code>/p/…/widget</code>, <code>?theme=light</code> for a light background): today's and tomorrow's average per charger.</li>
+  <li><b>Push</b>: <i>Morgondagens priser</i> ranks the chargers once every one of them has tomorrow's prices; <i>Billigt just nu</i> fires when
+    any of them drops below its own green level and names the cheapest.</li>
+</ul>
+<p>Chargers don't need their own public page to be on the compare page, and fees, rules, recipients and the chargers' own links are never shown.
+Deleted chargers drop out by themselves. <b>New link</b> and turning it off work the same as for a single charger. One browser can follow several
+pages – the compare page and a single charger – and turning one off leaves the others alone.</p>
+
 <h2>The PIN</h2>
 <ul>
   <li>Set with <code>CHARGING_PIN</code> in <code>.env</code>. Changing it logs out every device.</li>

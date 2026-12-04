@@ -27,6 +27,9 @@
   body.allmode .pc { display: none !important; }
   .allnote { display: none; color: var(--muted); margin: 0 0 6px; max-width: 760px; }
   body.allmode .allnote { display: block; }
+  .ao { display: none; }
+  body.allmode .ao { display: block; }
+  .cplist { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
   .tabs button.allbtn { border-style: dashed; }
   .tabs button.allbtn.active { border-style: solid; }
   .tabs button.add { color: var(--muted); border-style: dashed; }
@@ -146,6 +149,23 @@
   <div class="stats pc" id="stats"></div>
   <p class="allnote" id="allNote">Rules here compare every charger – each with its own price area and fees – and tell you where and when it's cheapest.
     Recipients set here are used for these rules only.</p>
+
+  <section class="ao">
+    <h2>Compare page</h2>
+    <div class="panel">
+      <div class="hint" style="margin-top:0">A public link that shows the chosen chargers side by side – today's and tomorrow's price, where it's cheapest now,
+        a chart with one line per charger, and a compact widget. Visitors can turn on push notifications. Fees, rules and recipients are never shown.</div>
+      <div class="cplist" id="cpList"></div>
+      <label class="toggle" style="background:none;border:0;padding:0"><input type="checkbox" id="cpOn"> Public compare page</label>
+      <div class="row" id="cpLinkRow" style="margin:8px 0 0;display:none">
+        <input type="text" id="cpLink" readonly style="flex:1;min-width:220px">
+        <button class="btn small" id="cpCopy">Copy</button>
+        <a class="btn small" id="cpOpen" target="_blank" rel="noopener">Open</a>
+        <a class="btn small" id="cpWidget" target="_blank" rel="noopener" title="Today's and tomorrow's average per charger – add ?theme=light for a light background">Widget</a>
+        <button class="btn small danger" id="cpNew" title="The old link stops working">New link</button>
+      </div>
+    </div>
+  </section>
 
   <section class="pc">
     <h2>Today and tomorrow</h2>
@@ -474,7 +494,7 @@ async function loadChargers() {
   $("envHint").style.display = settings.uses_env_targets ? "" : "none";
   $("areaBadge").textContent = all ? "all" : settings.area + ({ daily: " · daily avg", fixed: " · fixed" }[settings.pricing] || "");
   history.replaceState(null, "", "?c=" + cid);
-  if (all) return;
+  if (all) { showCompare(); return; }
   $("sName").value = settings.name;
   $("sArea").innerHTML = areas.map(a => `<option ${a === settings.area ? "selected" : ""}>${a}</option>`).join("");
   $("sPricing").value = settings.pricing || "spot"; $("sFixed").value = settings.fixed_ore ?? 0;
@@ -569,6 +589,30 @@ async function setPublic(enabled, regenerate = false) {
   } catch (e) { toast(e.message, true); }
 }
 $("pubOn").onchange = e => setPublic(e.target.checked);
+
+function showCompare() {
+  const ids = new Set(settings.compare_ids || []), token = settings.compare_token;
+  $("cpList").innerHTML = chargerList.map(c => `<label class="toggle"><input type="checkbox" value="${c.id}" ${ids.has(c.id) ? "checked" : ""}> ${esc(c.name)}
+    <span class="muted" style="font-size:12px">${c.area}</span></label>`).join("");
+  $("cpList").querySelectorAll("input").forEach(b => b.onchange = () => setCompare({
+    ids: [...$("cpList").querySelectorAll("input:checked")].map(x => +x.value) }, "Compare page updated"));
+  $("cpOn").checked = !!token;
+  $("cpLinkRow").style.display = token ? "" : "none";
+  const url = token ? new URL("{{ url_for('public.public_page', token='TOKEN') }}".replace("TOKEN", token), location.origin).href : "";
+  $("cpLink").value = url; $("cpOpen").href = url || "#"; $("cpWidget").href = url ? url + "/widget" : "#";
+}
+async function setCompare(body, msg) {
+  try {
+    const d = await api("/api/compare", { method: "POST", body });
+    settings.compare_ids = d.ids; settings.compare_token = d.token; showCompare(); toast(msg);
+  } catch (e) { toast(e.message, true); }
+}
+$("cpOn").onchange = e => setCompare({ enabled: e.target.checked }, e.target.checked ? "Compare page on" : "Compare page turned off");
+$("cpNew").onclick = () => { if (confirm("Make a new link? The current one stops working.")) setCompare({ enabled: true, regenerate: true }, "New link – the old one no longer works"); };
+$("cpCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("cpLink").value); toast("Link copied"); }
+  catch { $("cpLink").select(); document.execCommand("copy"); toast("Link copied"); }
+};
 $("pubNew").onclick = () => { if (confirm("Make a new link? The current one stops working.")) setPublic(true, true); };
 $("pubCopy").onclick = async () => {
   try { await navigator.clipboard.writeText($("pubLink").value); toast("Link copied"); }
