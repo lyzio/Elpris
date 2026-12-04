@@ -111,6 +111,24 @@ def test_forecast_history_api_empty(client):
     assert d["stats"] == [] and d["series"] == [] and d["first_saved"] is None
 
 
+def test_forecast_history_scores_tomorrows_known_prices(client):
+    """A forecast saved yesterday for tomorrow can be checked as soon as tomorrow's day-ahead prices are out."""
+    from datetime import datetime, timedelta
+    import db
+    from conftest import add_prices, TZ
+    conn = db.connect()
+    now = datetime.now(TZ)
+    tomorrow = now.date() + timedelta(days=1)
+    add_prices(conn, "SE3", tomorrow, lambda h: 100)
+    noon = int(datetime.combine(tomorrow, datetime.min.time(), tzinfo=TZ).timestamp()) + 12 * 3600
+    with conn:
+        conn.execute("INSERT INTO forecast_history (area, issued_day, ts, days_ahead, p10, p50, p90) VALUES ('SE3', ?, ?, 2, 500, 900, 1500)",
+                     ((now.date() - timedelta(days=1)).isoformat(), noon))
+    d = client.get("/api/forecast/history?zone=SE3&days=30").get_json()
+    assert d["stats"] == [{"days_ahead": 2, "hours": 1, "mae": 10.0, "bias": -10.0, "band_hit": 1.0}]
+    assert any(x["ts"] == noon and x["p50"] == 90.0 and x["actual"] == 100.0 for x in d["series"])
+
+
 def test_default_area_is_used(client, monkeypatch):
     import app as app_module
     monkeypatch.setattr(app_module, "DEFAULT_AREA", "SE4")

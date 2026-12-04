@@ -407,8 +407,10 @@ def api_forecast_history():
     if zone not in AREAS:
         abort(400, "unknown zone")
     days = min(max(int(request.args.get("days", "30")), 1), 730)
-    end = datetime.now(TZ)
-    start = end - timedelta(days=days)
+    now = datetime.now(TZ)
+    start = now - timedelta(days=days)
+    # score every hour that has a real price – tomorrow's day-ahead prices included, so a saved forecast can be checked from ~13:00
+    end = datetime.combine(now.date() + timedelta(days=2), datetime.min.time(), tzinfo=TZ)
     stats, pairs, actual = forecast.accuracy(db(), zone, int(start.timestamp()), int(end.timestamp()))
     aheads = [s["days_ahead"] for s in stats]
     ahead = int(request.args.get("ahead") or (aheads[0] if aheads else 2))
